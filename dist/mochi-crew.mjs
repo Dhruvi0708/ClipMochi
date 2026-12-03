@@ -129,6 +129,7 @@ function makeStage(canvas) {
   stage.add(new THREE.HemisphereLight('#fffbfb','#c1a9d6',2.05),key,rim);
   const actors = (hero ? ['milo','yellow','mint'] : [kind]).map(mochi);
   actors.forEach(actor => stage.add(actor.root));
+  const decorations = [];
   if (hero) {
     const [, yellow, mint] = actors;
     yellow.root.scale.setScalar(.68);
@@ -140,12 +141,13 @@ function makeStage(canvas) {
       const star = new THREE.Group();
       star.position.set(...position);
       star.rotation.z = index * .35;
+      decorations.push({star,height:position[1]});
       stage.add(star);
       piece(star,sphere,index%2 ? '#e3b1d4' : '#ffd999',[0,0,0],[.038,.151,.033]);
       piece(star,sphere,index%2 ? '#e3b1d4' : '#ffd999',[0,0,0],[.126,.036,.032]);
     }
   }
-  return {canvas,stage,camera,actors,hero,context:canvas.getContext('2d')};
+  return {canvas,stage,camera,actors,hero,decorations,context:canvas.getContext('2d')};
 }
 
 export function mountCrew(canvases) {
@@ -166,7 +168,7 @@ export function mountCrew(canvases) {
     if (moving && timestamp - last < 30) return;
     last = timestamp;
     if (moving) time = timestamp / 1000;
-    for (const {canvas,stage,camera,actors,hero,context} of stages) {
+    for (const {canvas,stage,camera,actors,hero,decorations,context} of stages) {
       const box = canvas.getBoundingClientRect();
       if (box.bottom < 0 || box.top > innerHeight || !box.width || !box.height) continue;
       const scale = Math.min(devicePixelRatio,hero ? 1.6 : 1.4);
@@ -184,11 +186,22 @@ export function mountCrew(canvases) {
       camera.left = -halfHeight*aspect;
       camera.right = halfHeight*aspect;
       camera.updateProjectionMatrix();
-      const scroll = moving ? Math.max(-1,Math.min(1,(innerHeight/2-box.top-box.height/2)/(innerHeight/2))) : 0;
+      const scroll = moving ? Math.max(-1,Math.min(1,(innerHeight/2-box.top-box.height/2)/(innerHeight*.65))) : 0;
+      const direction = canvas.dataset.crew === 'mint' ? 1 : -1;
+      const travel = Math.max(0,camera.right - 1.14);
       actors.forEach((actor,index) => {
         pose(actor,time,index*1.48,scroll);
         const origin = hero ? [0,-1.52,1.5][index] : 0;
-        actor.root.position.x = origin + .15*Math.sin(time*.82+index) + scroll * (hero ? .29 : .39);
+        const drift = Math.sin(time*(hero ? .82 : .67)+index);
+        const displacement = hero ? .2*drift + .25*scroll : travel*(direction*.73*scroll + .21*drift);
+        actor.root.position.x = origin + displacement;
+        if (!hero) actor.root.rotation.y = .28*direction + .11*drift;
+      });
+      decorations.forEach(({star,height},index) => {
+        const float = Math.sin(time*.95+index);
+        star.position.y = height + float*.11 + scroll*.16;
+        star.rotation.z = index*.35 + time*.22;
+        star.scale.setScalar(.91 + float*.13);
       });
       renderer.render(stage,camera);
       context.clearRect(0,0,width,height);
@@ -217,4 +230,3 @@ export function mountCrew(canvases) {
     invalidate();
   }};
 }
-

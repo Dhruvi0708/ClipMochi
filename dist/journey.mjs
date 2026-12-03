@@ -2,129 +2,150 @@ const svg = document.getElementById('film-route');
 const motionButton = document.querySelector('.motion-toggle');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const ns = 'http://www.w3.org/2000/svg';
-const destinations = ['.hero', '#how', '#styles', '#studio', '.workspace', 'footer']
-  .map(selector => document.querySelector(selector));
+const hero = document.querySelector('.hero');
+const footer = document.querySelector('footer');
 let paused = reducedMotion.matches;
 let scene;
-let film;
-let filmLength = 0;
-let latestScroll = scrollY;
-let frozenScroll = scrollY;
-let drawPending = false;
+let rail;
+let fill;
+let playhead;
+let length = 0;
+let progress = 0;
+let target = 0;
+let animationFrame;
+let layoutFrame;
 
 function shape(name, attributes, parent = svg) {
   const node = document.createElementNS(ns, name);
-  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  for (const [key,value] of Object.entries(attributes)) node.setAttribute(key,value);
   parent.append(node);
   return node;
 }
 
+function documentProgress() {
+  return Math.min(1,Math.max(0,scrollY / Math.max(1,document.documentElement.scrollHeight-innerHeight)));
+}
+
+function paint() {
+  if (!rail) return;
+  const distance = length * progress;
+  fill.style.strokeDasharray = length + ' ' + length;
+  fill.style.strokeDashoffset = length - distance;
+  const point = rail.getPointAtLength(distance);
+  const ahead = rail.getPointAtLength(Math.min(length,distance+1));
+  const behind = rail.getPointAtLength(Math.max(0,distance-1));
+  const angle = Math.atan2(ahead.y-behind.y,ahead.x-behind.x) * 180 / Math.PI;
+  playhead.setAttribute('transform','translate('+point.x+' '+point.y+') rotate('+angle+')');
+}
+
+function advance() {
+  animationFrame = undefined;
+  progress += (target-progress)*.19;
+  if (Math.abs(target-progress) < .0008) progress = target;
+  paint();
+  if (target !== progress && !paused) animationFrame = requestAnimationFrame(advance);
+}
+
 function layFilmstrip() {
-  drawPending = false;
+  layoutFrame = undefined;
   const width = document.documentElement.clientWidth;
-  const height = Math.ceil(destinations.at(-1).getBoundingClientRect().bottom + scrollY);
-  const [hero, how, styles, studio, workspace, footer] = destinations.map(element => {
-    const box = element.getBoundingClientRect();
-    return {top: box.top + scrollY, bottom: box.bottom + scrollY};
-  });
+  const intro = hero.getBoundingClientRect();
+  const ending = footer.getBoundingClientRect();
   const small = width <= 650;
-  const rim = small ? 13 : Math.max(29, (width - 1240) / 2 - 17);
-  const right = width - rim;
-  const left = rim;
-  const stripWidth = small ? 33 : 57;
-  const start = width * .82;
-  const howGap = (hero.bottom + how.top + (small ? 70 : 90)) / 2;
-  const stylesGap = (how.bottom + styles.top + (small ? 70 : 90)) / 2;
-  const studioGap = (styles.bottom + studio.top + (small ? 70 : 90)) / 2;
-  const endX = width * .72;
-  const endY = footer.top - 14;
+  const stripWidth = small ? 12 : 24;
+  const startY = intro.top + scrollY - (small ? 10 : 19);
+  const endY = ending.top + scrollY - (small ? 28 : 40);
+  const margin = width - intro.right;
+  const outer = width - margin * .37;
+  const inner = width - margin * .64;
+  const bend = small ? 42 : 92;
+  const firstSweep = (endY-startY)*.42 + startY;
+  const startX = intro.right - (small ? 68 : 130);
+  const endX = intro.right - (small ? 48 : 118);
   const route = [
-    'M', start, hero.top + 24,
-    'C', right, hero.top + 24, right, hero.top + 116, right, hero.top + 165,
-    'L', right, hero.bottom - 44,
-    'C', right, howGap + 20, left, howGap - 42, left, howGap + 40,
-    'L', left, how.bottom - 30,
-    'C', left, stylesGap + 44, right, stylesGap - 50, right, stylesGap + 52,
-    'L', right, styles.bottom - 26,
-    'C', right, studioGap + 49, left, studioGap - 44, left, studioGap + 66,
-    'L', left, Math.max(studioGap + 66, workspace.bottom - 38),
-    'C', left, endY + 35, endX - 100, endY - 18, endX, endY
+    'M', startX,startY,
+    'C', outer-20,startY-10,outer,startY+bend*.22,outer,startY+bend,
+    'C', outer,firstSweep-bend,inner,firstSweep-bend,inner,firstSweep,
+    'C', inner,firstSweep+bend,outer,firstSweep+bend,outer,firstSweep+bend*2,
+    'L', outer,endY-bend,
+    'C', outer,endY-bend*.22,outer-16,endY,endX,endY
   ].join(' ');
+  const height = Math.ceil(ending.bottom+scrollY);
 
   svg.replaceChildren();
-  svg.setAttribute('height', height);
-  svg.setAttribute('viewBox', [0,0,width,height].join(' '));
-  const rail = {d:route, fill:'none','stroke-linecap':'round'};
-  const base = shape('path', {...rail, stroke:'#e0d2f3','stroke-width':stripWidth});
-  film = shape('path', {...rail, stroke:'#b79ae9','stroke-width':stripWidth});
-  filmLength = base.getTotalLength();
-  const marks = shape('g', {});
-  const frameStep = small ? 32 : 52;
-  const holeStep = frameStep / 3;
-  for (let distance = holeStep / 2; distance < filmLength; distance += holeStep) {
-    const point = base.getPointAtLength(distance);
-    const next = base.getPointAtLength(Math.min(filmLength,distance+2));
-    const angle = Math.atan2(next.y-point.y,next.x-point.x) * 180 / Math.PI;
-    const mark = shape('g',{transform:'translate('+point.x+' '+point.y+') rotate('+angle+')'}, marks);
+  svg.setAttribute('height',height);
+  svg.setAttribute('viewBox',[0,0,width,height].join(' '));
+  const line = {d:route,fill:'none','stroke-linecap':'round','stroke-width':stripWidth};
+  rail = shape('path',{...line,stroke:'#e5d9f4'});
+  fill = shape('path',{...line,stroke:'#a887df'});
+  length = rail.getTotalLength();
+
+  const marks = shape('g',{});
+  const step = small ? 15 : 26;
+  for (let distance = step/2; distance < length; distance += step) {
+    const point = rail.getPointAtLength(distance);
+    const next = rail.getPointAtLength(Math.min(length,distance+1));
+    const angle = Math.atan2(next.y-point.y,next.x-point.x)*180/Math.PI;
+    const mark = shape('g',{transform:'translate('+point.x+' '+point.y+') rotate('+angle+')'},marks);
+    shape('rect',{x:-step*.4,y:-stripWidth*.26,width:step*.8,height:stripWidth*.52,rx:2,fill:'#fcfaff','fill-opacity':'.8'},mark);
     for (const side of [-1,1]) {
-      shape('rect',{x:-3.5,y:side*(stripWidth/2-5)-2,width:7,height:4,rx:1.3,fill:'#fcfaff'},mark);
-    }
-    if (Math.round((distance-holeStep/2)/holeStep) % 3 === 1) {
-      shape('rect',{x:-(frameStep-5)/2,y:-stripWidth*.31,width:frameStep-5,height:stripWidth*.62,rx:4,fill:'#f9f4ff','fill-opacity':'.83'},mark);
+      for (const shift of [-1,1]) {
+        shape('rect',{x:shift*step*.24-1.5,y:side*stripWidth*.39-1,width:3,height:2,rx:.6,fill:'#fcfaff'},mark);
+      }
     }
   }
-  updateProgress();
+
+  playhead = shape('g',{});
+  const radius = small ? 8 : 13;
+  shape('circle',{r:radius+4,fill:'#f7ecff','fill-opacity':'.85'},playhead);
+  shape('circle',{r:radius,fill:'#7954c5',stroke:'#fff','stroke-width':2},playhead);
+  const tip = radius*.36;
+  shape('path',{d:'M '+(-tip)+' '+(-tip)+' L '+tip+' 0 L '+(-tip)+' '+tip+' Z',fill:'#fff'},playhead);
+  paint();
 }
 
-function updateProgress() {
-  if (!film) return;
-  const limit = Math.max(1,document.documentElement.scrollHeight-innerHeight);
-  const progress = Math.min(1,Math.max(0,(paused ? frozenScroll : latestScroll) / limit));
-  film.style.strokeDasharray = filmLength + ' ' + filmLength;
-  film.style.strokeDashoffset = filmLength * (1-progress);
+function scheduleLayout() {
+  if (layoutFrame === undefined) layoutFrame = requestAnimationFrame(layFilmstrip);
 }
 
-function motionState() {
-  if (paused) frozenScroll = latestScroll;
+function updateMotion() {
   motionButton.textContent = paused ? 'Play animation' : 'Pause animation';
-  updateProgress();
   scene?.setMotion(!paused);
+  if (paused && animationFrame !== undefined) {
+    cancelAnimationFrame(animationFrame);
+    animationFrame = undefined;
+  }
+  if (!paused) followScroll();
 }
 
-const sizing = new ResizeObserver(() => {
-  if (!drawPending) {
-    drawPending = true;
-    requestAnimationFrame(layFilmstrip);
-  }
-});
-for (const element of destinations) sizing.observe(element);
-addEventListener('resize', layFilmstrip);
-let scrollPending = false;
-addEventListener('scroll', () => {
-  latestScroll = scrollY;
-  if (scrollPending) return;
-  scrollPending = true;
-  requestAnimationFrame(() => {
-    scrollPending = false;
-    if (!paused) updateProgress();
-  });
-}, {passive:true});
-reducedMotion.addEventListener('change', event => {
+function followScroll() {
+  if (paused) return;
+  target = documentProgress();
+  if (animationFrame === undefined) animationFrame = requestAnimationFrame(advance);
+}
+
+progress = target = documentProgress();
+const sizing = new ResizeObserver(scheduleLayout);
+sizing.observe(document.querySelector('main'));
+sizing.observe(footer);
+addEventListener('resize',scheduleLayout);
+addEventListener('scroll',followScroll,{passive:true});
+reducedMotion.addEventListener('change',event => {
   paused = event.matches;
-  motionState();
+  updateMotion();
 });
-motionButton.addEventListener('click', () => {
+motionButton.addEventListener('click',() => {
   paused = !paused;
-  motionState();
+  updateMotion();
 });
 motionButton.hidden = false;
-motionState();
+scheduleLayout();
+updateMotion();
 
 try {
   const { mountCrew } = await import('./mochi-crew.mjs');
   scene = mountCrew(document.querySelectorAll('[data-crew]'));
-  motionState();
+  updateMotion();
 } catch (error) {
-  console.warn('Live 3D crew unavailable:', error.message);
+  console.warn('Live 3D crew unavailable:',error.message);
 }
-
