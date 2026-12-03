@@ -10,18 +10,21 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="journey.css">
 <script type="module" src="app.mjs"></script>
+<script type="module" src="journey.mjs"></script>
 </head>
 <body>
+<svg class="film-route" id="film-route" aria-hidden="true"></svg>
 <header><div class="wrap header"><a class="brand" href="#"><span class="logo" aria-hidden="true">▶</span>Clip<span>Mochi</span></a><nav aria-label="Main navigation"><a href="#how">How it works</a><a href="#styles">Styles</a><a class="button small primary" href="#studio">Open studio</a></nav></div></header>
 <main class="wrap">
 <section class="hero" aria-labelledby="hero-title">
 <div class="intro"><div class="eyebrow"><span aria-hidden="true">✧</span> YOUR LITTLE FILM STUDIO</div><h1 id="hero-title">Little clips.<br><em>Big stories.</em></h1><p>Give your favorite moments a film of their own. Bring your clips and photos, pick a mood, and let Milo help you make the first cut.</p><div class="actions"><a class="button primary" href="#studio"><span aria-hidden="true">✦</span> Start creating</a><a class="button secondary" href="#how">See how it works</a></div><div class="privacy"><span aria-hidden="true">♡</span> Your media stays in your browser.</div></div>
-<div class="art"><img src="mochi-crew.png" alt="Milo and two mochi friends making a movie with a clay camera and clapperboard"><span class="art-tag"><span aria-hidden="true">✦</span> Milo &amp; the crew</span></div>
+<div class="art"><img src="mochi-crew.png" alt="Milo and two mochi friends making a movie with a clay camera and clapperboard"><canvas class="crew-stage" data-crew="hero" aria-hidden="true"></canvas><span class="art-tag"><span aria-hidden="true">✦</span> Milo &amp; the crew</span><button class="motion-toggle" type="button" hidden>Pause animation</button></div>
 </section>
-<section class="section" id="how"><div class="section-heading"><p class="overline">FROM CAMERA ROLL TO CUT</p><h2>Make something worth keeping.</h2></div><div class="steps"><article><span class="tile lilac" aria-hidden="true">⇧</span><h3>Bring your moments</h3><p>Drop in the videos and photos you want to turn into a film.</p></article><article><span class="tile peach" aria-hidden="true">✧</span><h3>Set the mood</h3><p>Pick a look and give Milo a direction for the rough cut.</p></article><article><span class="tile mint" aria-hidden="true">▷</span><h3>Make it yours</h3><p>Adjust the sequence, preview your film, and download it.</p></article></div></section>
-<section class="section" id="styles"><div class="section-heading"><p class="overline">EDITING STYLES</p><h2>Find the feel for your film.</h2></div><div class="styles"><button data-style="memory"><span class="swatch memory">♡</span><strong>Memory Film</strong><span>Soft color, unhurried pacing</span></button><button data-style="cinematic"><span class="swatch cinematic">◐</span><strong>Cinematic</strong><span>Rich contrast, longer shots</span></button><button data-style="energetic"><span class="swatch energetic">✷</span><strong>Energetic</strong><span>Bright color, quicker cuts</span></button></div></section>
-<section class="section studio" id="studio"><div class="section-heading"><p class="overline">THE STUDIO</p><h2>Let’s make a film.</h2><p>Start with a few moments you love.</p></div><div class="workspace">
+<section class="section" id="how"><canvas class="section-mochi" data-crew="yellow" aria-hidden="true"></canvas><div class="section-heading"><p class="overline">FROM CAMERA ROLL TO CUT</p><h2>Make something worth keeping.</h2></div><div class="steps"><article><span class="tile lilac" aria-hidden="true">⇧</span><h3>Bring your moments</h3><p>Drop in the videos and photos you want to turn into a film.</p></article><article><span class="tile peach" aria-hidden="true">✧</span><h3>Set the mood</h3><p>Pick a look and give Milo a direction for the rough cut.</p></article><article><span class="tile mint" aria-hidden="true">▷</span><h3>Make it yours</h3><p>Adjust the sequence, preview your film, and download it.</p></article></div></section>
+<section class="section" id="styles"><canvas class="section-mochi" data-crew="mint" aria-hidden="true"></canvas><div class="section-heading"><p class="overline">EDITING STYLES</p><h2>Find the feel for your film.</h2></div><div class="styles"><button data-style="memory"><span class="swatch memory">♡</span><strong>Memory Film</strong><span>Soft color, unhurried pacing</span></button><button data-style="cinematic"><span class="swatch cinematic">◐</span><strong>Cinematic</strong><span>Rich contrast, longer shots</span></button><button data-style="energetic"><span class="swatch energetic">✷</span><strong>Energetic</strong><span>Bright color, quicker cuts</span></button></div></section>
+<section class="section studio" id="studio"><canvas class="section-mochi" data-crew="milo" aria-hidden="true"></canvas><div class="section-heading"><p class="overline">THE STUDIO</p><h2>Let’s make a film.</h2><p>Start with a few moments you love.</p></div><div class="workspace">
 <div class="setup"><label for="title">Project title</label><input id="title" maxlength="80" value="My little film">
 <label class="drop" id="drop" for="media"><span aria-hidden="true">⇧</span><strong>Add your photos and videos</strong><small>Browse files or drop them here</small></label><input class="visually-hidden" tabindex="-1" id="media" type="file" accept="image/*,video/*" multiple>
 <ul id="library" aria-label="Imported media"></ul>
@@ -34,4 +37,5 @@
 </main>
 <footer class="wrap"><a class="brand" href="#"><span class="logo" aria-hidden="true">▶</span>Clip<span>Mochi</span></a><span>Little clips. Big stories.</span></footer>
 </body></html>
+
 

@@ -1,0 +1,220 @@
+import * as THREE from './vendor/three.module.min.js';
+
+const sphere = new THREE.SphereGeometry(1, 32, 24);
+const cube = new THREE.BoxGeometry(1, 1, 1);
+const ring = new THREE.TorusGeometry(1, .19, 14, 40);
+const cylinder = new THREE.CylinderGeometry(1, 1, 1, 32);
+const materials = new Map();
+const plum = '#3c254d';
+const cream = '#fff1de';
+
+function piece(parent, geometry, color, position, size) {
+  if (!materials.has(color)) {
+    materials.set(color, new THREE.MeshStandardMaterial({color, roughness:.75}));
+  }
+  const object = new THREE.Mesh(geometry, materials.get(color));
+  object.position.set(...position);
+  object.scale.set(...size);
+  parent.add(object);
+  return object;
+}
+
+function mochi(kind) {
+  const palette = {
+    milo: ['#b69ae4','#9271ce','#7754ac'],
+    yellow: ['#f6d583','#e4a966','#926999'],
+    mint: ['#a1d9c5','#76bfae','#7664aa']
+  };
+  const [skin, shade, accessory] = palette[kind];
+  const root = new THREE.Group();
+  const shadow = new THREE.Mesh(sphere,new THREE.MeshBasicMaterial({
+    color:'#6e4a94', transparent:true, opacity:.14, depthWrite:false
+  }));
+  shadow.position.y = -.03;
+  shadow.scale.set(.77,.036,.53);
+  root.add(shadow);
+  const puppet = new THREE.Group();
+  root.add(puppet);
+  const body = new THREE.Group();
+  puppet.add(body);
+  piece(body,sphere,skin,[0,.97,0],[.9,.87,.71]);
+  const feet = [];
+  const arms = [];
+  const eyes = [];
+  for (const side of [-1,1]) {
+    feet.push(piece(puppet,sphere,shade,[side*.36,.16,.26],[.28,.18,.37]));
+    const arm = new THREE.Group();
+    arm.position.set(side*.73,.82,.16);
+    body.add(arm);
+    piece(arm,sphere,skin,[side*.12,0,.08],[.28,.16,.19]);
+    arms.push(arm);
+    eyes.push(piece(body,sphere,plum,[side*.244,1.015,.674],[.061,.091,.031]));
+    piece(body,sphere,'#f5a6ab',[side*.405,.889,.615],[.116,.058,.027]);
+    piece(body,sphere,cream,[side*.244-.014,1.045,.7],[.019,.021,.009]);
+  }
+  piece(body,sphere,plum,[0,.875,.714],[.075,.047,.019]);
+  piece(body,sphere,'#ed91a1',[0,.858,.729],[.04,.016,.007]);
+  if (kind === 'milo') {
+    const beret = new THREE.Group();
+    beret.position.set(-.08,1.69,.01);
+    beret.rotation.z = .24;
+    body.add(beret);
+    piece(beret,sphere,accessory,[0,.04,0],[.76,.22,.61]);
+    piece(beret,sphere,'#8864bf',[-.07,.19,0],[.64,.17,.53]);
+    piece(beret,sphere,accessory,[-.12,.345,-.08],[.06,.11,.055]);
+    const camera = new THREE.Group();
+    camera.position.set(.33,.49,.65);
+    camera.rotation.z = -.13;
+    body.add(camera);
+    piece(camera,cube,plum,[0,0,0],[.56,.35,.28]);
+    piece(camera,sphere,'#936cb7',[.04,.015,.161],[.179,.172,.098]);
+    piece(camera,sphere,'#35244e',[.04,.015,.232],[.124,.122,.051]);
+    piece(camera,sphere,'#b9a6e4',[.011,.05,.278],[.046,.039,.015]);
+    piece(camera,cube,'#a587cb',[-.14,.211,0],[.14,.1,.18]);
+  } else if (kind === 'mint') {
+    const band = piece(body,ring,accessory,[0,1.28,-.045],[.71,.64,.46]);
+    band.geometry = new THREE.TorusGeometry(1,.13,12,32,Math.PI);
+    for (const side of [-1,1]) {
+      piece(body,sphere,accessory,[side*.78,1.23,.08],[.19,.27,.25]);
+      piece(body,sphere,'#bfabe6',[side*.87,1.23,.13],[.12,.21,.19]);
+    }
+    const mic = piece(body,sphere,accessory,[-.49,.87,.58],[.28,.045,.046]);
+    mic.rotation.z = -.34;
+  } else {
+    const board = new THREE.Group();
+    board.position.set(.19,.53,.65);
+    board.rotation.z = .12;
+    body.add(board);
+    piece(board,cube,plum,[0,0,0],[.52,.31,.09]);
+    piece(board,cube,cream,[0,-.03,.049],[.31,.025,.01]);
+    const clapper = new THREE.Group();
+    clapper.position.set(-.25,.17,0);
+    clapper.rotation.z = .24;
+    board.add(clapper);
+    piece(clapper,cube,plum,[.26,.031,0],[.55,.085,.1]);
+    for (const stripe of [.09,.24,.39]) {
+      piece(clapper,cube,cream,[stripe,.031,.054],[.069,.084,.008]).rotation.z = -.3;
+    }
+  }
+  return {root,puppet,shadow,body,feet,arms,eyes};
+}
+
+function pose(actor, time, phase, scroll) {
+  const {puppet,shadow,body,feet,arms,eyes} = actor;
+  const stride = time * 2.1 + phase;
+  const step = Math.sin(stride);
+  const blink = Math.cos(time * 1.27 + phase) > .996;
+  puppet.position.y = .085 * Math.abs(step);
+  puppet.rotation.y = .22 * Math.sin(time*.92+phase) + scroll*.22;
+  puppet.rotation.z = .05 * Math.sin(stride);
+  body.scale.y = 1 + .024 * Math.sin(stride * 2);
+  shadow.scale.x = .77 - puppet.position.y * .7;
+  feet.forEach((foot,index) => { foot.position.z = .26 + step * (index ? .17 : -.17); });
+  arms.forEach((arm,index) => { arm.rotation.z = (index ? 1 : -1) * (.16 + .27*Math.sin(stride + index)); });
+  eyes.forEach(eye => { eye.scale.y = blink ? .013 : .091; });
+}
+
+function makeStage(canvas) {
+  const kind = canvas.dataset.crew;
+  const stage = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera(-3,3,2,-2,.1,30);
+  const hero = kind === 'hero';
+  const center = hero ? 1.15 : .96;
+  camera.position.set(0,center+1.33,9);
+  camera.lookAt(0,center,0);
+  const key = new THREE.DirectionalLight('#fff2dd',3.3);
+  key.position.set(-3,6,5);
+  const rim = new THREE.DirectionalLight('#ead4ff',2.1);
+  rim.position.set(3,3,-4);
+  stage.add(new THREE.HemisphereLight('#fffbfb','#c1a9d6',2.05),key,rim);
+  const actors = (hero ? ['milo','yellow','mint'] : [kind]).map(mochi);
+  actors.forEach(actor => stage.add(actor.root));
+  if (hero) {
+    const [, yellow, mint] = actors;
+    yellow.root.scale.setScalar(.68);
+    yellow.root.position.set(-1.52,-.07,.16);
+    mint.root.scale.setScalar(.72);
+    mint.root.position.set(1.5,0,-.17);
+    const sparkles = [[-2,1.81,-.31],[1.91,1.92,-.2],[1.09,2.29,-.4],[-.95,2.38,-.38]];
+    for (const [index, position] of sparkles.entries()) {
+      const star = new THREE.Group();
+      star.position.set(...position);
+      star.rotation.z = index * .35;
+      stage.add(star);
+      piece(star,sphere,index%2 ? '#e3b1d4' : '#ffd999',[0,0,0],[.038,.151,.033]);
+      piece(star,sphere,index%2 ? '#e3b1d4' : '#ffd999',[0,0,0],[.126,.036,.032]);
+    }
+  }
+  return {canvas,stage,camera,actors,hero,context:canvas.getContext('2d')};
+}
+
+export function mountCrew(canvases) {
+  const renderer = new THREE.WebGLRenderer({alpha:true,antialias:true});
+  renderer.setClearColor(0,0);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.14;
+  const stages = [...canvases].map(makeStage);
+  let moving = false;
+  let frame;
+  let last = 0;
+  let time = .55;
+
+  function draw(timestamp) {
+    frame = undefined;
+    if (moving && !document.hidden) frame = requestAnimationFrame(draw);
+    if (moving && timestamp - last < 30) return;
+    last = timestamp;
+    if (moving) time = timestamp / 1000;
+    for (const {canvas,stage,camera,actors,hero,context} of stages) {
+      const box = canvas.getBoundingClientRect();
+      if (box.bottom < 0 || box.top > innerHeight || !box.width || !box.height) continue;
+      const scale = Math.min(devicePixelRatio,hero ? 1.6 : 1.4);
+      const width = Math.round(box.width*scale);
+      const height = Math.round(box.height*scale);
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      if (renderer.domElement.width !== width || renderer.domElement.height !== height) renderer.setSize(width,height,false);
+      const aspect = width/height;
+      const halfHeight = hero ? Math.max(1.51, 2.47/aspect) : Math.max(1.16,1.38/aspect);
+      camera.top = halfHeight;
+      camera.bottom = -halfHeight;
+      camera.left = -halfHeight*aspect;
+      camera.right = halfHeight*aspect;
+      camera.updateProjectionMatrix();
+      const scroll = moving ? Math.max(-1,Math.min(1,(innerHeight/2-box.top-box.height/2)/(innerHeight/2))) : 0;
+      actors.forEach((actor,index) => {
+        pose(actor,time,index*1.48,scroll);
+        const origin = hero ? [0,-1.52,1.5][index] : 0;
+        actor.root.position.x = origin + .15*Math.sin(time*.82+index) + scroll * (hero ? .29 : .39);
+      });
+      renderer.render(stage,camera);
+      context.clearRect(0,0,width,height);
+      context.drawImage(renderer.domElement,0,0);
+      canvas.classList.add('ready');
+    }
+  }
+
+  function invalidate() {
+    if (frame === undefined) frame = requestAnimationFrame(draw);
+  }
+  addEventListener('resize',invalidate);
+  addEventListener('scroll',invalidate,{passive:true});
+  document.addEventListener('visibilitychange',invalidate);
+  renderer.domElement.addEventListener('webglcontextlost', () => {
+    moving = false;
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = undefined;
+    for (const {canvas,context} of stages) {
+      canvas.classList.remove('ready');
+      context.clearRect(0,0,canvas.width,canvas.height);
+    }
+  });
+  return {setMotion(enabled) {
+    moving = enabled;
+    invalidate();
+  }};
+}
+
