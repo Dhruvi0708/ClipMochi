@@ -5,7 +5,12 @@ const colors = [
   ['#fff2f6','#eeacc8','#b45b8a']
 ];
 
-const positions = [[.05,.31],[.46,.12],[.93,.25],[.94,.73],[.49,.81],[.11,.87],[.71,.17]];
+const positions = [
+  [.05,.31],[.46,.12],[.93,.25],[.94,.73],[.49,.81],[.11,.87],[.71,.17],
+  [.19,.22],[.52,.53],[.79,.71],[.07,.62],[.31,.63],[.62,.34],[.86,.48],
+  [.24,.79],[.68,.91],[.38,.38],[.96,.91]
+];
+const mobileStarCount = 11;
 
 function drawStar(context, star) {
   const [shine,edge,outline] = star.colors;
@@ -46,7 +51,7 @@ export function mountRunawayStars(hero) {
   const context = canvas.getContext('2d');
   const stars = positions.map(([x,y],index) => ({
     startX:x,startY:y,x:0,y:0,vx:index%2 ? 23 : -17,vy:6-index*2,
-    angle:index*.59,spin:index%2 ? .24 : -.35,size:9+(index%4)*2.8,colors:colors[index%colors.length]
+    angle:index*.59,spin:index%2 ? .24 : -.35,size:(index < 7 ? 9 : 6)+(index%4)*2.5,colors:colors[index%colors.length]
   }));
   const pointer = {x:0,y:0,active:false};
   const sparks = [];
@@ -92,7 +97,7 @@ export function mountRunawayStars(hero) {
     context.clip();
 
     for (const [index,star] of stars.entries()) {
-      if (width < 550 && index > 4) break;
+      if (width < 550 && index >= mobileStarCount) break;
       if (moving) {
         const dx = star.x-pointer.x;
         const dy = star.y-pointer.y;
