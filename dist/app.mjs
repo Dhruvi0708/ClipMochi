@@ -1,0 +1,473 @@
+const byId = id => document.getElementById(id);
+const screen = byId('screen');
+const context = screen.getContext('2d');
+const presets = {
+  memory: { seconds: 3.5, filter: 'saturate(.87) sepia(.12) brightness(1.05)' },
+  cinematic: { seconds: 4.5, filter: 'contrast(1.16) saturate(.86)' },
+  energetic: { seconds: 2, filter: 'saturate(1.25) contrast(1.06)' }
+};
+const frames = { wide: [960,540], tall: [540,960], square: [720,720] };
+let media = [];
+let shots = [];
+let busy = false;
+let downloadUrl;
+let persistence = Promise.resolve();
+const status = message => { byId('status').textContent = message; };
+const fields = ['title', 'prompt', 'style', 'ratio'];
+
+const database = new Promise((resolve, reject) => {
+  const request = indexedDB.open('clipmochi', 1);
+  request.onupgradeneeded = () => request.result.createObjectStore('projects');
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+function save() {
+  const snapshot = {
+    media: media.map(({id,file,duration,score,highlight}) => ({id,file,duration,score,highlight})),
+    shots: shots.map(shot => ({...shot})), values: fields.map(id => byId(id).value),
+    music: soundtrack
+  };
+  persistence = persistence.then(async () => {
+    const db = await database;
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction('projects', 'readwrite');
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+      transaction.objectStore('projects').put(snapshot, 'current');
+    });
+  }).catch(() => status('Local project saving is unavailable. Keep this tab open until you export.'));
+}
+let soundtrack;
+const styleButtons = [...document.querySelectorAll('[data-style]')];
+function activeStyle() {
+  styleButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.style === byId('style').value));
+}
+function controls() {
+  byId('cut').disabled = busy || !media.length;
+  for (const id of ['play','export']) byId(id).disabled = busy || !shots.length;
+  for (const element of document.querySelectorAll('#library button, #timeline button, #timeline input, .setup input, .setup select, .setup textarea, [data-style]')) element.disabled = busy;
+}
+function setBusy(value) {
+  busy = value;
+  controls();
+  screen.setAttribute('aria-busy', String(value));
+}
+function waitFor(element, event, action) {
+  return new Promise((resolve, reject) => {
+    const finish = error => {
+      clearTimeout(timer);
+      element.removeEventListener(event, ready);
+      element.removeEventListener('error', failed);
+      if (error) reject(error);
+      else resolve();
+    };
+    const ready = () => finish();
+    const failed = () => finish(new Error('This media format could not be decoded.'));
+    const timer = setTimeout(() => finish(new Error('This media took too long to load.')), 8000);
+    element.addEventListener(event, ready, {once:true});
+    element.addEventListener('error', failed, {once:true});
+    action();
+  });
+}
+async function openVisual(url, isPhoto) {
+  if (isPhoto) {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return image;
+  }
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  await waitFor(video, 'loadeddata', () => { video.src = url; });
+  return video;
+}
+async function seek(video, time) {
+  if (Math.abs(video.currentTime - time) < .01) return;
+  await waitFor(video, 'seeked', () => { video.currentTime = time; });
+}
+
+const sampler = document.createElement('canvas');
+sampler.width = 48;
+sampler.height = 27;
+const samples = sampler.getContext('2d', {willReadFrequently:true});
+function visualScore(visual) {
+  samples.drawImage(visual, 0, 0, 48, 27);
+  const pixels = samples.getImageData(0, 0, 48, 27).data;
+  let brightness = 0;
+  let detail = 0;
+  for (let offset = 0; offset < pixels.length; offset += 4) {
+    brightness += (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
+    if (offset % 192) detail += Math.abs(pixels[offset + 1] - pixels[offset - 3]);
+  }
+  return 1 - Math.abs(brightness / (48 * 27) - 130) / 130 + Math.min(1, detail / (48 * 27 * 30));
+}
+async function analyze(file) {
+  const isPhoto = file.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(file.name);
+  const url = URL.createObjectURL(file);
+  try {
+    const visual = await openVisual(url, isPhoto);
+    if (!isPhoto && (!Number.isFinite(visual.duration) || visual.duration <= 0)) throw new Error('Invalid video duration.');
+    let score = visualScore(visual);
+    let highlight = 0;
+    if (!isPhoto) {
+      for (const fraction of [.25,.5,.75]) {
+        const time = visual.duration * fraction;
+        await seek(visual, time);
+        const candidate = visualScore(visual);
+        if (candidate > score) {
+          score = candidate;
+          highlight = time;
+        }
+      }
+    }
+    media.push({id: crypto.randomUUID(), file, url, isPhoto, duration: isPhoto ? 15 : visual.duration, score, highlight});
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+}
+const signature = file => [file.name,file.size,file.lastModified].join('|');
+async function importFiles(files) {
+  if (busy || !files.length) return;
+  setBusy(true);
+  const existing = new Set(media.map(item => signature(item.file)));
+  const failed = [];
+  let added = 0;
+  try {
+    for (const file of files) {
+      const key = signature(file);
+      if (existing.has(key)) continue;
+      status('Milo is checking ' + file.name + '…');
+      try {
+        await analyze(file);
+        existing.add(key);
+        added++;
+      } catch {
+        failed.push(file.name);
+      }
+    }
+    status(failed.length ? 'Could not open ' + failed.join(', ') + '.' : added ? 'Media ready. Make a rough cut when you’re ready.' : 'These files are already in the project.');
+    if (added) save();
+  } finally {
+    render();
+    setBusy(false);
+  }
+}
+
+function button(symbol, label, handler) {
+  const element = document.createElement('button');
+  element.type = 'button';
+  element.className = 'icon';
+  element.textContent = symbol;
+  element.setAttribute('aria-label', label);
+  element.addEventListener('click', handler);
+  return element;
+}
+function update() {
+  render();
+  save();
+}
+function render() {
+  const library = byId('library');
+  const timeline = byId('timeline');
+  library.replaceChildren();
+  timeline.replaceChildren();
+  for (const item of media) {
+    const row = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = item.file.name + (item.isPhoto ? '' : ' · ' + item.duration.toFixed(1) + 's');
+    row.append(name, button('×', 'Remove ' + item.file.name, () => {
+      URL.revokeObjectURL(item.url);
+      media = media.filter(asset => asset !== item);
+      shots = shots.filter(shot => shot.id !== item.id);
+      update();
+    }));
+    library.append(row);
+  }
+  for (const [index, shot] of shots.entries()) {
+    const item = media.find(asset => asset.id === shot.id);
+    const row = document.createElement('li');
+    const heading = document.createElement('div');
+    heading.className = 'shot-head';
+    const name = document.createElement('strong');
+    name.textContent = item.file.name;
+    heading.append(name);
+    for (const [offset, symbol] of [[-1,'↑'],[1,'↓']]) {
+      const next = index + offset;
+      if (next < 0 || next >= shots.length) continue;
+      heading.append(button(symbol, 'Move ' + item.file.name + (offset < 0 ? ' earlier' : ' later'), () => {
+        [shots[next],shots[index]] = [shots[index],shots[next]];
+        update();
+      }));
+    }
+    heading.append(button('×', 'Remove shot ' + (index + 1), () => { shots.splice(index,1); update(); }));
+    const inputs = document.createElement('div');
+    inputs.className = 'shot-controls';
+    for (const [label, key] of [['Start (s)','start'],['Length (s)','length'],['On-screen text','caption']]) {
+      if (item.isPhoto && key === 'start') continue;
+      const wrapper = document.createElement('label');
+      wrapper.textContent = label;
+      const input = document.createElement('input');
+      input.value = key === 'caption' ? shot[key] : Number(shot[key].toFixed(2));
+      if (key !== 'caption') {
+        input.type = 'number';
+        input.step = '.01';
+        input.min = key === 'start' ? '0' : String(Math.min(.15,item.duration - shot.start));
+        input.max = String(key === 'start' ? Math.max(0,item.duration - .15) : item.duration - shot.start);
+      } else {
+        input.maxLength = 100;
+      }
+      input.addEventListener('change', () => {
+        if (key === 'caption') shot.caption = input.value;
+        else if (key === 'start') {
+          shot.start = Math.min(Math.max(0, Number(input.value)), Math.max(0,item.duration - .15));
+          shot.length = Math.min(shot.length, item.duration - shot.start);
+        } else {
+          shot.length = Math.min(item.duration - shot.start, Math.max(.15, Number(input.value)));
+        }
+        update();
+      });
+      wrapper.append(input);
+      inputs.append(wrapper);
+    }
+    row.append(heading,inputs);
+    timeline.append(row);
+  }
+  if (!shots.length) {
+    byId('empty').hidden = false;
+    context.clearRect(0,0,screen.width,screen.height);
+  }
+  controls();
+}
+function makeCut() {
+  const prompt = byId('prompt').value.toLowerCase();
+  const preset = presets[byId('style').value];
+  const length = /quick|short|fast/.test(prompt) ? 1.75 : /slow|gentle/.test(prompt) ? 5 : preset.seconds;
+  let sequence = [...media].sort((a,b) => a.file.lastModified - b.file.lastModified);
+  if (/brightest|best|highlights/.test(prompt)) {
+    const count = Math.max(1, Math.ceil(sequence.length * .7));
+    const best = new Set([...sequence].sort((a,b) => b.score - a.score).slice(0,count));
+    sequence = sequence.filter(item => best.has(item));
+  }
+  if (/photos? (go )?last/.test(prompt)) sequence.sort((a,b) => Number(a.isPhoto) - Number(b.isPhoto));
+  if (/photos? (go )?first/.test(prompt)) sequence.sort((a,b) => Number(b.isPhoto) - Number(a.isPhoto));
+  const target = prompt.match(/(\d+)\s*(seconds?|secs?)\b/);
+  const budget = target ? Math.max(.15, Number(target[1]) / sequence.length) : Infinity;
+  shots = sequence.map(item => {
+    const duration = Math.min(length,item.duration,budget);
+    const start = item.isPhoto ? 0 : Math.max(0, Math.min(item.highlight - duration / 2, item.duration - duration));
+    return {id:item.id, start, length:duration, caption:''};
+  });
+  update();
+  status('Rough cut ready · ' + shots.length + ' shots · ' + shots.reduce((total,shot) => total + shot.length,0).toFixed(1) + ' seconds');
+}
+
+function paint(visual, caption, brightness, preset) {
+  const {width,height} = screen;
+  const sourceWidth = visual.videoWidth || visual.naturalWidth;
+  const sourceHeight = visual.videoHeight || visual.naturalHeight;
+  const scale = Math.min(width / sourceWidth, height / sourceHeight);
+  const w = sourceWidth * scale;
+  const h = sourceHeight * scale;
+  context.fillStyle = '#181423';
+  context.fillRect(0,0,width,height);
+  context.filter = preset.filter;
+  context.globalAlpha = brightness;
+  context.drawImage(visual,(width-w)/2,(height-h)/2,w,h);
+  context.filter = 'none';
+  if (caption) {
+    context.font = '600 ' + Math.round(Math.min(width,height) * .055) + 'px sans-serif';
+    const textWidth = Math.min(width * .9, context.measureText(caption).width);
+    context.fillStyle = '#201a2cde';
+    context.fillRect((width-textWidth)/2-12,height*.84-26,textWidth+24,48);
+    context.fillStyle = '#fff';
+    context.textAlign = 'center';
+    context.fillText(caption,width/2,height*.84+7,width*.9);
+  }
+  context.globalAlpha = 1;
+}
+let cancelPlayback;
+async function playSequence(record) {
+  if (busy || !shots.length) return;
+  const selectedMime = record && window.MediaRecorder && ['video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(type => MediaRecorder.isTypeSupported(type));
+  if (record && (!selectedMime || !screen.captureStream)) {
+    status('Video export is unavailable in this browser. Try a current desktop browser.');
+    return;
+  }
+  setBusy(true);
+  byId('download').hidden = true;
+  if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+  let cancelled = false;
+  cancelPlayback = () => { cancelled = true; };
+  byId('play').disabled = false;
+  byId('play').textContent = 'Stop';
+  byId('empty').hidden = true;
+  [screen.width, screen.height] = frames[byId('ratio').value];
+
+  const preset = presets[byId('style').value];
+  const fades = /fade|gentle/.test(byId('prompt').value.toLowerCase()) || byId('style').value !== 'energetic';
+  const visuals = [];
+  let audio;
+  let musicSource;
+  let stream;
+  let recorder;
+  let recording;
+  let activeVideo;
+  let pausedForVisibility = false;
+  const checkVisibility = () => {
+    if (document.hidden && record) {
+      pausedForVisibility = true;
+      cancelPlayback();
+    }
+  };
+  document.addEventListener('visibilitychange', checkVisibility);
+  try {
+    status('Milo is getting your film ready…');
+    if (soundtrack || shots.some(shot => !media.find(item => item.id === shot.id).isPhoto)) {
+      audio = new AudioContext();
+      await audio.resume();
+    }
+    const mix = audio?.createMediaStreamDestination();
+    const output = record ? mix : audio?.destination;
+    if (soundtrack) {
+      const buffer = await audio.decodeAudioData(await soundtrack.arrayBuffer());
+      musicSource = audio.createBufferSource();
+      musicSource.buffer = buffer;
+      musicSource.loop = true;
+      const volume = audio.createGain();
+      volume.gain.value = .25;
+      musicSource.connect(volume).connect(output);
+    }
+    for (const shot of shots) {
+      if (cancelled) break;
+      const item = media.find(asset => asset.id === shot.id);
+      const visual = await openVisual(item.url,item.isPhoto);
+      visuals.push(visual);
+      if (!item.isPhoto) {
+        await seek(visual, shot.start);
+        visual.muted = false;
+        audio.createMediaElementSource(visual).connect(output);
+      }
+    }
+    if (cancelled) throw new Error('Playback stopped.');
+    paint(visuals[0], shots[0].caption, fades ? 0 : 1, preset);
+    if (record) {
+      stream = screen.captureStream(30);
+      for (const track of mix?.stream.getAudioTracks() || []) stream.addTrack(track);
+      recorder = new MediaRecorder(stream, {mimeType:selectedMime, videoBitsPerSecond:4500000});
+      const chunks = [];
+      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      recording = new Promise(resolve => {
+        recorder.onstop = () => resolve(new Blob(chunks, {type:recorder.mimeType}));
+        recorder.onerror = () => { cancelPlayback(); resolve(null); };
+      });
+      recorder.start(250);
+    }
+    musicSource?.start();
+    for (const [index, shot] of shots.entries()) {
+      if (cancelled) break;
+      const visual = visuals[index];
+      status((record ? 'Rendering' : 'Playing') + ' shot ' + (index + 1) + ' of ' + shots.length + (record ? ' · Keep this tab visible' : ''));
+      activeVideo = visual instanceof HTMLVideoElement ? visual : null;
+      if (activeVideo) await activeVideo.play();
+      await new Promise(resolve => {
+        const start = performance.now();
+        const draw = time => {
+          const elapsed = (time-start)/1000;
+          if (cancelled || elapsed >= shot.length) { resolve(); return; }
+          const opacity = fades ? Math.max(0,Math.min(1, elapsed/.22, (shot.length-elapsed)/.22)) : 1;
+          paint(visual,shot.caption,opacity,preset);
+          requestAnimationFrame(draw);
+        };
+        requestAnimationFrame(draw);
+      });
+      activeVideo?.pause();
+    }
+    if (recorder?.state === 'recording') recorder.stop();
+    const file = recording && await recording;
+    if (cancelled) {
+      status(pausedForVisibility ? 'Export stopped because the tab was hidden. Keep the studio visible while rendering.' : 'Playback stopped.');
+    } else if (record) {
+      if (!file?.size) throw new Error('The browser produced an empty video. Try exporting again.');
+      downloadUrl = URL.createObjectURL(file);
+      const link = byId('download');
+      link.href = downloadUrl;
+      link.download = (byId('title').value.trim().replace(/[^\p{L}\p{N}_ -]/gu,'') || 'clipmochi') + (selectedMime.includes('mp4') ? '.mp4' : '.webm');
+      link.hidden = false;
+      link.click();
+      status('Film ready · ' + (selectedMime.includes('mp4') ? 'MP4' : 'WebM'));
+    } else {
+      status('Preview finished.');
+    }
+  } catch (error) {
+    status(cancelled ? 'Playback stopped.' : error.message || 'Milo could not play this cut.');
+  } finally {
+    if (recorder?.state === 'recording') recorder.stop();
+    stream?.getTracks().forEach(track => track.stop());
+    for (const visual of visuals) {
+      if (visual instanceof HTMLVideoElement) {
+        visual.pause();
+        visual.removeAttribute('src');
+        visual.load();
+      }
+    }
+    if (audio) await audio.close().catch(() => {});
+    document.removeEventListener('visibilitychange', checkVisibility);
+    cancelPlayback = undefined;
+    byId('play').textContent = 'Preview';
+    setBusy(false);
+  }
+}
+
+byId('media').tabIndex = 0;
+byId('media').addEventListener('change', event => {
+  void importFiles([...event.target.files]);
+  event.target.value = '';
+});
+const drop = byId('drop');
+for (const type of ['dragover','dragleave','drop']) drop.addEventListener(type, event => {
+  event.preventDefault();
+  drop.classList.toggle('active', type === 'dragover' && !busy);
+  if (type === 'drop') void importFiles([...event.dataTransfer.files]);
+});
+byId('music').addEventListener('change', event => {
+  soundtrack = event.target.files[0];
+  status(soundtrack ? 'Music selected · ' + soundtrack.name : 'Background music removed.');
+  save();
+});
+byId('cut').addEventListener('click', makeCut);
+byId('play').addEventListener('click', () => cancelPlayback ? cancelPlayback() : void playSequence(false));
+byId('export').addEventListener('click', () => void playSequence(true));
+for (const id of fields) byId(id).addEventListener('change', () => { activeStyle(); save(); });
+for (const element of styleButtons) element.addEventListener('click', () => {
+  byId('style').value = element.dataset.style;
+  activeStyle();
+  save();
+  byId('studio').scrollIntoView();
+});
+activeStyle();
+setBusy(true);
+try {
+  const db = await database;
+  const saved = await new Promise((resolve,reject) => {
+    const result = db.transaction('projects').objectStore('projects').get('current');
+    result.onsuccess = () => resolve(result.result);
+    result.onerror = () => reject(result.error);
+  });
+  if (saved) {
+    media = saved.media.map(item => ({...item, url:URL.createObjectURL(item.file), isPhoto:item.file.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(item.file.name)}));
+    shots = saved.shots;
+    soundtrack = saved.music;
+    fields.forEach((id,index) => { byId(id).value = saved.values[index]; });
+    activeStyle();
+    status(soundtrack ? 'Project restored · Music: ' + soundtrack.name : 'Project restored from this browser.');
+  }
+} catch {
+  status('Local project saving is unavailable. You can still edit and export.');
+} finally {
+  render();
+  setBusy(false);
+}
