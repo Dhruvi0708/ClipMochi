@@ -1,9 +1,12 @@
+import { mountRunawayStars } from './runaway-stars.mjs';
+
 const svg = document.getElementById('film-route');
 const motionButton = document.querySelector('.motion-toggle');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const ns = 'http://www.w3.org/2000/svg';
 const hero = document.querySelector('.hero');
 const footer = document.querySelector('footer');
+const stars = mountRunawayStars(hero);
 let paused = reducedMotion.matches;
 let scene;
 let rail;
@@ -111,6 +114,7 @@ function scheduleLayout() {
 function updateMotion() {
   motionButton.textContent = paused ? 'Play animation' : 'Pause animation';
   scene?.setMotion(!paused);
+  stars.setMotion(!paused);
   if (paused && animationFrame !== undefined) {
     cancelAnimationFrame(animationFrame);
     animationFrame = undefined;

@@ -8,6 +8,24 @@ const materials = new Map();
 const plum = '#3c254d';
 const cream = '#fff1de';
 
+function smileGeometry(teeth = false) {
+  const smile = new THREE.Shape();
+  smile.moveTo(-.145,.04);
+  smile.quadraticCurveTo(0,-.023,.145,.04);
+  if (teeth) {
+    smile.quadraticCurveTo(.125,-.018,.088,-.039);
+    smile.quadraticCurveTo(0,-.072,-.088,-.039);
+    smile.quadraticCurveTo(-.125,-.018,-.145,.04);
+  } else {
+    smile.bezierCurveTo(.15,-.12,.082,-.164,0,-.164);
+    smile.bezierCurveTo(-.082,-.164,-.15,-.12,-.145,.04);
+  }
+  return new THREE.ShapeGeometry(smile,18);
+}
+
+const smile = smileGeometry();
+const teeth = smileGeometry(true);
+
 function piece(parent, geometry, color, position, size) {
   if (!materials.has(color)) {
     materials.set(color, new THREE.MeshStandardMaterial({color, roughness:.75}));
@@ -48,12 +66,21 @@ function mochi(kind) {
     body.add(arm);
     piece(arm,sphere,skin,[side*.12,0,.08],[.28,.16,.19]);
     arms.push(arm);
-    eyes.push(piece(body,sphere,plum,[side*.244,1.015,.674],[.061,.091,.031]));
+    const eye = new THREE.Group();
+    eye.position.set(side*.242,1.063,.674);
+    body.add(eye);
+    piece(eye,sphere,plum,[0,0,0],[.082,.109,.038]);
+    piece(eye,sphere,'#fffaff',[-.026,.036,.034],[.029,.032,.014]);
+    piece(eye,sphere,'#dfcaff',[.026,-.04,.035],[.013,.014,.009]);
+    eyes.push(eye);
     piece(body,sphere,'#f5a6ab',[side*.405,.889,.615],[.116,.058,.027]);
-    piece(body,sphere,cream,[side*.244-.014,1.045,.7],[.019,.021,.009]);
+    for (const index of [0,1,2]) {
+      piece(body,sphere,'#f6c3cc',[side*(.371+index*.026),.896+(index%2)*.023,.643-index*.014],[.01,.01,.008]);
+    }
   }
-  piece(body,sphere,plum,[0,.875,.714],[.075,.047,.019]);
-  piece(body,sphere,'#ed91a1',[0,.858,.729],[.04,.016,.007]);
+  piece(body,smile,plum,[0,.931,.716],[1,1,1]);
+  piece(body,teeth,'#fff4e8',[0,.931,.721],[.84,.78,1]);
+  piece(body,sphere,'#e982a1',[.025,.811,.722],[.068,.028,.006]);
   if (kind === 'milo') {
     const beret = new THREE.Group();
     beret.position.set(-.08,1.69,.01);
@@ -62,6 +89,8 @@ function mochi(kind) {
     piece(beret,sphere,accessory,[0,.04,0],[.76,.22,.61]);
     piece(beret,sphere,'#8864bf',[-.07,.19,0],[.64,.17,.53]);
     piece(beret,sphere,accessory,[-.12,.345,-.08],[.06,.11,.055]);
+    piece(beret,sphere,'#f6c374',[.43,.114,.462],[.098,.087,.048]);
+    piece(beret,sphere,'#fff0b4',[.446,.126,.502],[.045,.044,.012]);
     const camera = new THREE.Group();
     camera.position.set(.33,.49,.65);
     camera.rotation.z = -.13;
@@ -101,17 +130,18 @@ function mochi(kind) {
 
 function pose(actor, time, phase, scroll) {
   const {puppet,shadow,body,feet,arms,eyes} = actor;
-  const stride = time * 2.1 + phase;
+  const stride = time * 2.5 + phase;
   const step = Math.sin(stride);
   const blink = Math.cos(time * 1.27 + phase) > .996;
-  puppet.position.y = .085 * Math.abs(step);
+  const skip = Math.pow(Math.max(0,Math.sin(stride*.5)),8);
+  puppet.position.y = .115 * Math.abs(step) + .17 * skip;
   puppet.rotation.y = .22 * Math.sin(time*.92+phase) + scroll*.22;
   puppet.rotation.z = .05 * Math.sin(stride);
   body.scale.y = 1 + .024 * Math.sin(stride * 2);
   shadow.scale.x = .77 - puppet.position.y * .7;
   feet.forEach((foot,index) => { foot.position.z = .26 + step * (index ? .17 : -.17); });
-  arms.forEach((arm,index) => { arm.rotation.z = (index ? 1 : -1) * (.16 + .27*Math.sin(stride + index)); });
-  eyes.forEach(eye => { eye.scale.y = blink ? .013 : .091; });
+  arms.forEach((arm,index) => { arm.rotation.z = (index ? 1 : -1) * (.22 + .29*Math.sin(stride + index) + (index ? .8 : .35)*skip); });
+  eyes.forEach(eye => { eye.scale.y = blink ? .095 : 1; });
 }
 
 function makeStage(canvas) {
