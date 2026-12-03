@@ -25,6 +25,16 @@ function smileGeometry(teeth = false) {
 
 const smile = smileGeometry();
 const teeth = smileGeometry(true);
+const heartOutline = new THREE.Shape();
+heartOutline.moveTo(0,-.84);
+heartOutline.bezierCurveTo(-.38,-.46,-.91,-.08,-.91,.36);
+heartOutline.bezierCurveTo(-.91,.91,-.26,1.04,0,.6);
+heartOutline.bezierCurveTo(.26,1.04,.91,.91,.91,.36);
+heartOutline.bezierCurveTo(.91,-.08,.38,-.46,0,-.84);
+const heartGeometry = new THREE.ExtrudeGeometry(heartOutline,{
+  depth:.2,bevelEnabled:true,bevelSize:.11,bevelThickness:.11,bevelSegments:3,curveSegments:12
+});
+const hitMaterial = new THREE.MeshBasicMaterial({visible:false});
 
 function piece(parent, geometry, color, position, size) {
   if (!materials.has(color)) {
@@ -78,9 +88,12 @@ function mochi(kind) {
       piece(body,sphere,'#f6c3cc',[side*(.371+index*.026),.896+(index%2)*.023,.643-index*.014],[.01,.01,.008]);
     }
   }
-  piece(body,smile,plum,[0,.931,.716],[1,1,1]);
-  piece(body,teeth,'#fff4e8',[0,.931,.721],[.84,.78,1]);
-  piece(body,sphere,'#e982a1',[.025,.811,.722],[.068,.028,.006]);
+  const mouth = new THREE.Group();
+  mouth.position.set(0,.931,.716);
+  body.add(mouth);
+  piece(mouth,smile,plum,[0,0,0],[1,1,1]);
+  piece(mouth,teeth,'#fff4e8',[0,0,.005],[.84,.78,1]);
+  piece(mouth,sphere,'#e982a1',[.025,-.12,.006],[.068,.028,.006]);
   if (kind === 'milo') {
     const beret = new THREE.Group();
     beret.position.set(-.08,1.69,.01);
@@ -125,23 +138,62 @@ function mochi(kind) {
       piece(clapper,cube,cream,[stripe,.031,.054],[.069,.084,.008]).rotation.z = -.3;
     }
   }
-  return {root,puppet,shadow,body,feet,arms,eyes};
+  const hit = new THREE.Mesh(sphere,hitMaterial);
+  hit.position.set(0,1.06,0);
+  hit.scale.set(.99,1.1,.77);
+  root.add(hit);
+  const effects = new THREE.Group();
+  effects.visible = false;
+  root.add(effects);
+  const heart = piece(effects,heartGeometry,'#ee8bb7',[0,0,0],[.15,.15,.15]);
+  const sparkles = [-1,1].map(side => {
+    const flare = new THREE.Group();
+    effects.add(flare);
+    const tint = side < 0 ? '#ffd993' : '#e8ccfa';
+    piece(flare,sphere,tint,[0,0,0],[.035,.13,.03]);
+    piece(flare,sphere,tint,[0,0,0],[.107,.034,.03]);
+    return flare;
+  });
+  return {root,puppet,shadow,body,feet,arms,eyes,mouth,hit,effects,heart,sparkles,energy:0,beat:0};
 }
 
-function pose(actor, time, phase, scroll) {
-  const {puppet,shadow,body,feet,arms,eyes} = actor;
+function pose(actor, time, phase, scroll, cheering, dt, look) {
+  const {puppet,shadow,body,feet,arms,eyes,mouth,effects,heart,sparkles} = actor;
+  actor.energy = THREE.MathUtils.damp(actor.energy,cheering ? 1 : 0,cheering ? 12 : 7,dt);
+  const energy = actor.energy;
+  actor.beat += dt * (energy > .015 ? 8.4 : 0);
+  if (energy < .015) actor.beat = 0;
+  const beat = actor.beat + phase;
+  const sway = Math.sin(beat);
+  const hop = Math.max(0,Math.sin(beat*1.72));
   const stride = time * 2.5 + phase;
   const step = Math.sin(stride);
   const blink = Math.cos(time * 1.27 + phase) > .996;
   const skip = Math.pow(Math.max(0,Math.sin(stride*.5)),8);
-  puppet.position.y = .115 * Math.abs(step) + .17 * skip;
-  puppet.rotation.y = .22 * Math.sin(time*.92+phase) + scroll*.22;
-  puppet.rotation.z = .05 * Math.sin(stride);
+  puppet.position.y = .115*Math.abs(step) + .17*skip + hop*.34*energy;
+  puppet.rotation.y = .22*Math.sin(time*.92+phase) + scroll*.22 + energy*(look.x*.32 + sway*.3);
+  puppet.rotation.x = energy*(-.09 - look.y*.14 + hop*.11);
+  puppet.rotation.z = .05*Math.sin(stride) + energy*sway*.19;
+  puppet.scale.setScalar(1+energy*.08);
+  mouth.scale.set(1+energy*.36,1+energy*.17,1);
   body.scale.y = 1 + .024 * Math.sin(stride * 2);
   shadow.scale.x = .77 - puppet.position.y * .7;
   feet.forEach((foot,index) => { foot.position.z = .26 + step * (index ? .17 : -.17); });
   arms.forEach((arm,index) => { arm.rotation.z = (index ? 1 : -1) * (.22 + .29*Math.sin(stride + index) + (index ? .8 : .35)*skip); });
-  eyes.forEach(eye => { eye.scale.y = blink ? .095 : 1; });
+  eyes.forEach(eye => { eye.scale.y = blink ? .095 : 1-energy*(.19+.16*hop); });
+  arms[0].rotation.z -= energy*(.68+.48*sway);
+  arms[1].rotation.z += energy*(.68-.48*sway);
+  effects.visible = energy > .025;
+  const effectScale = Math.min(1,energy*1.45);
+  heart.scale.setScalar(.15*effectScale);
+  heart.position.set(.79+.15*sway,1.82+.27*hop,.42);
+  heart.rotation.y = beat*.8;
+  sparkles.forEach((flare,index) => {
+    const side = index ? 1 : -1;
+    flare.position.set(side*(.95+.13*hop),1.31+.52*index+.13*sway,.34);
+    flare.scale.setScalar((.76+.26*hop)*effectScale);
+    flare.rotation.z = beat*side*.54;
+  });
 }
 
 function makeStage(canvas) {
@@ -177,7 +229,7 @@ function makeStage(canvas) {
       piece(star,sphere,index%2 ? '#e3b1d4' : '#ffd999',[0,0,0],[.126,.036,.032]);
     }
   }
-  return {canvas,stage,camera,actors,hero,decorations,context:canvas.getContext('2d')};
+  return {canvas,stage,camera,actors,targets:actors.map(actor => actor.hit),hero,decorations,context:canvas.getContext('2d')};
 }
 
 export function mountCrew(canvases) {
@@ -191,14 +243,38 @@ export function mountCrew(canvases) {
   let frame;
   let last = 0;
   let time = .55;
+  let pointer;
+  let lastHit;
+  let lastHitAt = -Infinity;
+  const ray = new THREE.Raycaster();
+  const cursor = new THREE.Vector2();
+
+  function locateMascot({canvas,stage,camera,actors,targets},box,timestamp) {
+    if (!moving || !pointer || timestamp > pointer.until) return undefined;
+    const {x,y} = pointer;
+    if (x < box.left || x > box.right || y < box.top || y > box.bottom) return undefined;
+    if (document.elementFromPoint(x,y)?.closest('a,button,input,textarea,select,[contenteditable]')) return undefined;
+    cursor.set((x-box.left)/box.width*2-1,1-(y-box.top)/box.height*2);
+    stage.updateMatrixWorld(true);
+    ray.setFromCamera(cursor,camera);
+    const hit = ray.intersectObjects(targets,false)[0];
+    if (hit) {
+      lastHit = actors.find(actor => actor.hit === hit.object);
+      lastHitAt = timestamp;
+    }
+    if (actors.includes(lastHit) && timestamp-lastHitAt < 145) return lastHit;
+    return undefined;
+  }
 
   function draw(timestamp) {
     frame = undefined;
     if (moving && !document.hidden) frame = requestAnimationFrame(draw);
     if (moving && timestamp - last < 30) return;
+    const dt = moving ? Math.min(.05,(timestamp-last)/1000) : .05;
     last = timestamp;
     if (moving) time = timestamp / 1000;
-    for (const {canvas,stage,camera,actors,hero,decorations,context} of stages) {
+    for (const view of stages) {
+      const {canvas,stage,camera,actors,hero,decorations,context} = view;
       const box = canvas.getBoundingClientRect();
       if (box.bottom < 0 || box.top > innerHeight || !box.width || !box.height) continue;
       const scale = Math.min(devicePixelRatio,hero ? 1.6 : 1.4);
@@ -220,13 +296,15 @@ export function mountCrew(canvases) {
       const direction = canvas.dataset.crew === 'mint' ? 1 : -1;
       const travel = Math.max(0,camera.right - 1.14);
       actors.forEach((actor,index) => {
-        pose(actor,time,index*1.48,scroll);
+
         const origin = hero ? [0,-1.52,1.5][index] : 0;
         const drift = Math.sin(time*(hero ? .82 : .67)+index);
         const displacement = hero ? .2*drift + .25*scroll : travel*(direction*.73*scroll + .21*drift);
         actor.root.position.x = origin + displacement;
         if (!hero) actor.root.rotation.y = .28*direction + .11*drift;
       });
+      const hovered = locateMascot(view,box,timestamp);
+      actors.forEach((actor,index) => pose(actor,time,index*1.48,scroll,actor === hovered,dt,cursor));
       decorations.forEach(({star,height},index) => {
         const float = Math.sin(time*.95+index);
         star.position.y = height + float*.11 + scroll*.16;
@@ -243,6 +321,15 @@ export function mountCrew(canvases) {
   function invalidate() {
     if (frame === undefined) frame = requestAnimationFrame(draw);
   }
+  addEventListener('pointermove',event => {
+    if (event.pointerType !== 'touch') pointer = {x:event.clientX,y:event.clientY,until:Infinity};
+  },{passive:true});
+  addEventListener('pointerdown',event => {
+    if (event.pointerType === 'touch') pointer = {x:event.clientX,y:event.clientY,until:performance.now()+1600};
+  },{passive:true});
+  const clearPointer = () => { pointer = undefined; };
+  document.documentElement.addEventListener('pointerleave',clearPointer);
+  addEventListener('blur',clearPointer);
   addEventListener('resize',invalidate);
   addEventListener('scroll',invalidate,{passive:true});
   document.addEventListener('visibilitychange',invalidate);
@@ -257,6 +344,9 @@ export function mountCrew(canvases) {
   });
   return {setMotion(enabled) {
     moving = enabled;
+    if (!moving) {
+      for (const {actors} of stages) for (const actor of actors) actor.energy = 0;
+    }
     invalidate();
   }};
 }
