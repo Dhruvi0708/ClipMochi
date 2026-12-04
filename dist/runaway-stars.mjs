@@ -12,12 +12,14 @@ const positions = [
 ];
 const mobileStarCount = 11;
 
-function drawStar(context, star) {
+function makeStarSprite(star) {
   const [shine,edge,outline] = star.colors;
   const size = star.size;
-  context.save();
-  context.translate(star.x,star.y);
-  context.rotate(star.angle);
+  const sprite = document.createElement('canvas');
+  const half = Math.ceil(size+14);
+  sprite.width = sprite.height = half*2;
+  const context = sprite.getContext('2d');
+  context.translate(half,half);
   context.shadowColor = edge;
   context.shadowBlur = 12;
   const gradient = context.createLinearGradient(-size,-size,size,size);
@@ -40,7 +42,7 @@ function drawStar(context, star) {
   context.globalAlpha *= .64;
   context.lineWidth = 1.1;
   context.stroke();
-  context.restore();
+  return sprite;
 }
 
 export function mountRunawayStars(hero) {
@@ -53,6 +55,7 @@ export function mountRunawayStars(hero) {
     startX:x,startY:y,x:0,y:0,vx:index%2 ? 23 : -17,vy:6-index*2,
     angle:index*.59,spin:index%2 ? .24 : -.35,size:(index < 7 ? 9 : 6)+(index%4)*2.5,colors:colors[index%colors.length]
   }));
+  for (const star of stars) star.sprite = makeStarSprite(star);
   const pointer = {x:0,y:0,active:false};
   const sparks = [];
   let moving = false;
@@ -68,7 +71,7 @@ export function mountRunawayStars(hero) {
     const oldHeight = height;
     width = document.documentElement.clientWidth;
     height = innerHeight;
-    pixelRatio = Math.min(devicePixelRatio || 1,1.5);
+    pixelRatio = Math.min(devicePixelRatio || 1,1.2);
     canvas.width = Math.round(width*pixelRatio);
     canvas.height = Math.round(height*pixelRatio);
     context.setTransform(pixelRatio,0,0,pixelRatio,0,0);
@@ -85,7 +88,11 @@ export function mountRunawayStars(hero) {
 
   function draw(timestamp) {
     frame = undefined;
-    const elapsed = Math.min(.035,(timestamp-(previous || timestamp))/1000);
+    if (moving && previous && timestamp-previous < 31) {
+      invalidate();
+      return;
+    }
+    const elapsed = Math.min(.055,(timestamp-(previous || timestamp))/1000);
     previous = timestamp;
     const floor = Math.min(height,hero.getBoundingClientRect().bottom + 42);
     context.clearRect(0,0,width,height);
@@ -137,9 +144,13 @@ export function mountRunawayStars(hero) {
         }
       }
       context.globalAlpha = .76 + .22*Math.sin(timestamp/820+index*1.3)**2;
-      drawStar(context,star);
+      const mid = star.sprite.width/2;
+      context.setTransform(pixelRatio,0,0,pixelRatio,star.x*pixelRatio,star.y*pixelRatio);
+      context.rotate(star.angle);
+      context.drawImage(star.sprite,-mid,-mid);
     }
 
+    context.setTransform(pixelRatio,0,0,pixelRatio,0,0);
     for (let index=sparks.length-1; index>=0; index--) {
       const spark = sparks[index];
       if (moving) {

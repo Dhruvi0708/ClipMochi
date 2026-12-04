@@ -10,13 +10,14 @@ export function mountPointerRipples(hero) {
   function ripple(event) {
     if (!enabled || !event.isPrimary) return;
     const {clientX:x,clientY:y,timeStamp:time} = event;
+    if (last && time-last.time < 165) {
+      if (time-last.time < 65 || Math.hypot(x-last.x,y-last.y) < 29) return;
+    }
     const {top,bottom} = hero.getBoundingClientRect();
     if (y < top - 40 || y > bottom + 24) {
       last = undefined;
       return;
     }
-    if (last && time - last.time < 170 &&
-        (time - last.time < 52 || Math.hypot(x-last.x,y-last.y) < 28)) return;
     last = {x,y,time};
 
     const ring = document.createElement('span');
@@ -27,7 +28,7 @@ export function mountPointerRipples(hero) {
       if (!animation.pseudoElement && animation.animationName === 'water-expand') ring.remove();
     });
 
-    if (surface.childElementCount >= 16) surface.firstElementChild.remove();
+    if (surface.childElementCount >= 10) surface.firstElementChild.remove();
     surface.append(ring);
   }
 

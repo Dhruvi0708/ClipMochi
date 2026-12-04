@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.module.min.js';
 
-const sphere = new THREE.SphereGeometry(1, 32, 24);
+const sphere = new THREE.SphereGeometry(1, 20, 14);
 const cube = new THREE.BoxGeometry(1, 1, 1);
 const ring = new THREE.TorusGeometry(1, .19, 14, 40);
 const cylinder = new THREE.CylinderGeometry(1, 1, 1, 32);
@@ -229,16 +229,39 @@ function makeStage(canvas) {
       piece(star,sphere,index%2 ? '#e3b1d4' : '#ffd999',[0,0,0],[.126,.036,.032]);
     }
   }
-  return {canvas,stage,camera,actors,targets:actors.map(actor => actor.hit),hero,decorations,context:canvas.getContext('2d')};
+  return {canvas,stage,camera,actors,targets:actors.map(actor => actor.hit),hero,decorations,visible:false,renderer:null,unavailable:false};
 }
 
 export function mountCrew(canvases) {
-  const renderer = new THREE.WebGLRenderer({alpha:true,antialias:true});
-  renderer.setClearColor(0,0);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.14;
   const stages = [...canvases].map(makeStage);
+  const views = new Map(stages.map(view => [view.canvas,view]));
+  const visibility = new IntersectionObserver(entries => {
+    for (const entry of entries) views.get(entry.target).visible = entry.isIntersecting;
+    invalidate();
+  });
+  for (const {canvas} of stages) visibility.observe(canvas);
+
+  function prepareRenderer(view) {
+    const {canvas} = view;
+    try {
+      const renderer = new THREE.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'low-power'});
+      renderer.setClearColor(0,0);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.14;
+      view.renderer = renderer;
+      canvas.addEventListener('webglcontextlost',() => {
+        view.unavailable = true;
+        canvas.classList.remove('ready');
+      });
+      canvas.addEventListener('webglcontextrestored',() => {
+        view.unavailable = false;
+        invalidate();
+      });
+    } catch {
+      view.unavailable = true;
+    }
+  }
   let moving = false;
   let frame;
   let last = 0;
@@ -268,30 +291,34 @@ export function mountCrew(canvases) {
 
   function draw(timestamp) {
     frame = undefined;
-    if (moving && !document.hidden) frame = requestAnimationFrame(draw);
+    if (moving) invalidate();
     if (moving && timestamp - last < 30) return;
     const dt = moving ? Math.min(.05,(timestamp-last)/1000) : .05;
     last = timestamp;
     if (moving) time = timestamp / 1000;
     for (const view of stages) {
-      const {canvas,stage,camera,actors,hero,decorations,context} = view;
+      if (!view.visible || view.unavailable) continue;
+      const {canvas,stage,camera,actors,hero,decorations} = view;
       const box = canvas.getBoundingClientRect();
       if (box.bottom < 0 || box.top > innerHeight || !box.width || !box.height) continue;
-      const scale = Math.min(devicePixelRatio,hero ? 1.6 : 1.4);
+      if (!view.renderer) prepareRenderer(view);
+      const {renderer} = view;
+      if (!renderer) continue;
+      const scale = Math.min(devicePixelRatio || 1,1.25,720/box.width,600/box.height);
       const width = Math.round(box.width*scale);
       const height = Math.round(box.height*scale);
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
+      if (width !== view.width || height !== view.height) {
+        view.width = width;
+        view.height = height;
+        renderer.setSize(width,height,false);
+        const aspect = width/height;
+        const halfHeight = hero ? Math.max(1.51,2.47/aspect) : Math.max(1.16,1.38/aspect);
+        camera.top = halfHeight;
+        camera.bottom = -halfHeight;
+        camera.left = -halfHeight*aspect;
+        camera.right = halfHeight*aspect;
+        camera.updateProjectionMatrix();
       }
-      if (renderer.domElement.width !== width || renderer.domElement.height !== height) renderer.setSize(width,height,false);
-      const aspect = width/height;
-      const halfHeight = hero ? Math.max(1.51, 2.47/aspect) : Math.max(1.16,1.38/aspect);
-      camera.top = halfHeight;
-      camera.bottom = -halfHeight;
-      camera.left = -halfHeight*aspect;
-      camera.right = halfHeight*aspect;
-      camera.updateProjectionMatrix();
       const scroll = moving ? Math.max(-1,Math.min(1,(innerHeight/2-box.top-box.height/2)/(innerHeight*.65))) : 0;
       const direction = canvas.dataset.crew === 'mint' ? 1 : -1;
       const travel = Math.max(0,camera.right - 1.14);
@@ -312,14 +339,14 @@ export function mountCrew(canvases) {
         star.scale.setScalar(.91 + float*.13);
       });
       renderer.render(stage,camera);
-      context.clearRect(0,0,width,height);
-      context.drawImage(renderer.domElement,0,0);
-      canvas.classList.add('ready');
+      if (!canvas.classList.contains('ready')) canvas.classList.add('ready');
     }
   }
 
   function invalidate() {
-    if (frame === undefined) frame = requestAnimationFrame(draw);
+    if (frame === undefined && !document.hidden && stages.some(view => view.visible && !view.unavailable)) {
+      frame = requestAnimationFrame(draw);
+    }
   }
   addEventListener('pointermove',event => {
     if (event.pointerType !== 'touch') pointer = {x:event.clientX,y:event.clientY,until:Infinity};
@@ -333,15 +360,6 @@ export function mountCrew(canvases) {
   addEventListener('resize',invalidate);
   addEventListener('scroll',invalidate,{passive:true});
   document.addEventListener('visibilitychange',invalidate);
-  renderer.domElement.addEventListener('webglcontextlost', () => {
-    moving = false;
-    if (frame !== undefined) cancelAnimationFrame(frame);
-    frame = undefined;
-    for (const {canvas,context} of stages) {
-      canvas.classList.remove('ready');
-      context.clearRect(0,0,canvas.width,canvas.height);
-    }
-  });
   return {setMotion(enabled) {
     moving = enabled;
     if (!moving) {
