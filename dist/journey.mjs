@@ -1,3 +1,4 @@
+import { mountPointerRipples } from './pointer-ripples.mjs';
 import { mountRunawayStars } from './runaway-stars.mjs';
 
 const svg = document.getElementById('film-route');
@@ -7,6 +8,7 @@ const ns = 'http://www.w3.org/2000/svg';
 const hero = document.querySelector('.hero');
 const footer = document.querySelector('footer');
 const stars = mountRunawayStars(hero);
+const water = mountPointerRipples(hero);
 let paused = reducedMotion.matches;
 let scene;
 let rail;
@@ -115,6 +117,7 @@ function updateMotion() {
   motionButton.textContent = paused ? 'Play animation' : 'Pause animation';
   scene?.setMotion(!paused);
   stars.setMotion(!paused);
+  water.setMotion(!paused);
   if (paused && animationFrame !== undefined) {
     cancelAnimationFrame(animationFrame);
     animationFrame = undefined;

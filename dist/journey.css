@@ -46,3 +46,27 @@ footer{margin-top:100px!important}
 }
 .runaway-stars{position:fixed;inset:0;z-index:2;width:100%;height:100%;pointer-events:none}
 header{z-index:3}
+.pointer-water{position:fixed;inset:0;z-index:2;overflow:hidden;pointer-events:none}
+.pointer-ripple,.pointer-ripple::before,.pointer-ripple::after{
+  position:absolute;
+  width:112px;
+  aspect-ratio:1;
+  border-radius:50%;
+  border:1.5px solid #79b5c9a8;
+  box-shadow:0 0 0 1px #fffc,inset 0 0 6px #9cdce36b,0 2px 7px #8174c638;
+  opacity:0;
+  animation:water-expand 840ms cubic-bezier(.14,.57,.37,1) both
+}
+.pointer-ripple::before,.pointer-ripple::after{
+  content:"";
+  inset:50% auto auto 50%;
+  width:100%;
+  animation-duration:690ms
+}
+.pointer-ripple::before{animation-delay:64ms;border-color:#a591d8ab}
+.pointer-ripple::after{animation-delay:133ms;border-color:#9ed9d49c}
+@keyframes water-expand{
+  0%{transform:translate(-50%,-50%) scale(.12);opacity:.85}
+  62%{opacity:.42}
+  100%{transform:translate(-50%,-50%) scale(1);opacity:0}
+}
