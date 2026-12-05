@@ -21,7 +21,26 @@
 <ul id="library" aria-label="Imported media"></ul>
 <label for="prompt">Direction for Milo</label><textarea id="prompt" rows="2" placeholder="Try “make it quick and fade out” or “put photos last”"></textarea>
 <div class="fields"><div><label for="style">Style</label><select id="style"><option value="memory">Memory Film</option><option value="cinematic">Cinematic</option><option value="energetic">Energetic</option></select></div><div><label for="ratio">Frame</label><select id="ratio"><option value="wide">16:9 Landscape</option><option value="tall">9:16 Portrait</option><option value="square">1:1 Square</option></select></div></div>
-<label for="music">Background music <small>(optional)</small></label><input id="music" type="file" accept="audio/*"><button class="button primary" id="cut" disabled>✦ Make a rough cut</button>
+<button class="button primary" id="cut" disabled>✦ Make a rough cut</button>
+<fieldset class="studio-settings">
+  <legend>Audio mix</legend>
+  <label for="music">Background music <small>(optional)</small></label>
+  <input id="music" type="file" accept="audio/*">
+  <div class="music-track" id="music-track" hidden><span id="music-name"></span><button class="icon" id="remove-music" type="button" aria-label="Remove background music">×</button></div>
+  <div class="mix-slider"><label for="clip-volume">Clip audio</label><output id="clip-level" for="clip-volume" aria-live="off">100%</output><input id="clip-volume" type="range" min="0" max="100" value="100"></div>
+  <div class="mix-slider"><label for="music-volume">Music</label><output id="music-level" for="music-volume" aria-live="off">25%</output><input id="music-volume" type="range" min="0" max="100" value="25"></div>
+  <label class="mix-check"><input id="music-fade" type="checkbox"> Fade music in and out</label>
+</fieldset>
+<fieldset class="studio-settings">
+  <legend>Video output</legend>
+  <label for="transition">Transitions</label><select id="transition"><option value="auto">Match editing style</option><option value="cut">Straight cuts</option><option value="fade">Fade through black</option></select>
+  <div class="fields">
+    <div><label for="resolution">Resolution</label><select id="resolution"><option value="480">480p</option><option value="720" selected>720p</option><option value="1080">1080p</option></select></div>
+    <div><label for="frame-rate">Frame rate</label><select id="frame-rate"><option value="24">24 fps</option><option value="30" selected>30 fps</option></select></div>
+  </div>
+  <label for="video-format">File format</label><select id="video-format"><option value="auto">Browser default</option><option value="mp4">MP4</option><option value="webm">WebM</option></select>
+  <p class="hint" id="output-size"></p>
+</fieldset>
 </div>
 <div class="editing"><div class="preview"><canvas id="screen" width="960" height="540" aria-label="Film preview"></canvas><p id="empty">Your film will appear here.</p></div><div class="toolbar"><button class="button secondary" id="play" disabled>Preview</button><button class="button primary" id="export" disabled>Download video</button></div><p class="status" id="status" role="status"></p><a class="button secondary" id="download" hidden>Save rendered video</a><h3>Timeline</h3>
 <div class="timeline-tools">

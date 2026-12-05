@@ -1,3 +1,4 @@
+import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,musicLevel} from './export-settings.mjs';
 import {readSrt,subtitleFile,subtitlesAt} from './subtitles.mjs';
 
 const byId = id => document.getElementById(id);
@@ -8,7 +9,7 @@ const presets = {
   cinematic: { seconds: 4.5, filter: 'contrast(1.16) saturate(.86)' },
   energetic: { seconds: 2, filter: 'saturate(1.25) contrast(1.06)' }
 };
-const frames = { wide: [960,540], tall: [540,960], square: [720,720] };
+const formats = supportedFormats(window.MediaRecorder);
 let media = [];
 let shots = [];
 let captions = [];
@@ -24,6 +25,7 @@ let downloadUrl;
 let persistence = Promise.resolve();
 const status = message => { byId('status').textContent = message; };
 const fields = ['title', 'prompt', 'style', 'ratio'];
+const outputFields = ['clip-volume','music-volume','transition','resolution','frame-rate','video-format'];
 
 const database = new Promise((resolve, reject) => {
   const request = indexedDB.open('clipmochi', 1);
@@ -35,7 +37,9 @@ function save() {
   const snapshot = {
     media: media.map(({id,file,duration,score,highlight,scene}) => ({id,file,duration,score,highlight,scene})),
     shots: shots.map(shot => ({...shot})), values: fields.map(id => byId(id).value),
-    music: soundtrack, captions:captions.map(cue => ({...cue})), showSubtitles
+    music: soundtrack, captions:captions.map(cue => ({...cue})), showSubtitles,
+    output:Object.fromEntries(outputFields.map(id => [id,byId(id).value])),
+    musicFade:byId('music-fade').checked
   };
   persistence = persistence.then(async () => {
     const db = await database;
@@ -49,6 +53,14 @@ function save() {
   }).catch(() => status('Local project saving is unavailable. Keep this tab open until you export.'));
 }
 let soundtrack;
+function updateOutputDetails() {
+  const [width,height] = renderDimensions(byId('ratio').value,byId('resolution').value);
+  byId('output-size').textContent = width + ' × ' + height + ' px';
+  byId('clip-level').textContent = byId('clip-volume').value + '%';
+  byId('music-level').textContent = byId('music-volume').value + '%';
+  byId('music-track').hidden = !soundtrack;
+  byId('music-name').textContent = soundtrack?.name || '';
+}
 function controls() {
   byId('cut').disabled = busy || !media.length;
   byId('scrub').disabled = busy || !shots.length;
@@ -63,8 +75,9 @@ function controls() {
   byId('burn-captions').disabled = busy;
   const selection = shotAt(playhead);
   byId('split').disabled = busy || !selection || selection.offset < .15 || selection.shot.length - selection.offset < .15;
-  for (const id of ['play','export']) byId(id).disabled = busy || !shots.length;
-  for (const element of document.querySelectorAll('#library button, #timeline button, #timeline input, #caption-list button, #caption-list input, #caption-list textarea, .setup input, .setup select, .setup textarea')) element.disabled = busy;
+  byId('play').disabled = busy || !shots.length;
+  byId('export').disabled = busy || !shots.length;
+  for (const element of document.querySelectorAll('#library button, #timeline button, #timeline input, #caption-list button, #caption-list input, #caption-list textarea, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
 }
 function setBusy(value) {
   busy = value;
@@ -595,7 +608,7 @@ async function drawStill() {
         }
         if (!item.isPhoto) await seek(previewVisual,Math.min(Math.max(0,item.duration-.02),shot.start+offset));
         if (busy || revision !== previewRequest) continue;
-        const [width,height] = frames[byId('ratio').value];
+        const [width,height] = previewFrames[byId('ratio').value];
         if (screen.width !== width || screen.height !== height) {
           screen.width = width;
           screen.height = height;
@@ -615,7 +628,9 @@ async function drawStill() {
 let cancelPlayback;
 async function playSequence(record) {
   if (busy || !shots.length) return;
-  const selectedMime = record && window.MediaRecorder && ['video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(type => MediaRecorder.isTypeSupported(type));
+  const choice = byId('video-format').value;
+  const format = choice === 'auto' ? formats.keys().next().value : choice;
+  const selectedMime = formats.get(format);
   if (record && (!selectedMime || !screen.captureStream)) {
     status('Video export is unavailable in this browser. Try a current desktop browser.');
     return;
@@ -628,13 +643,25 @@ async function playSequence(record) {
   byId('play').disabled = false;
   byId('play').textContent = 'Stop';
   byId('empty').hidden = true;
-  [screen.width, screen.height] = frames[byId('ratio').value];
+  const ratio = byId('ratio').value;
+  const resolution = byId('resolution').value;
+  const fps = Number(byId('frame-rate').value);
+  [screen.width,screen.height] = record ? renderDimensions(ratio,resolution) : previewFrames[ratio];
 
   const preset = presets[byId('style').value];
-  const fades = /fade|gentle/.test(byId('prompt').value.toLowerCase()) || byId('style').value !== 'energetic';
+  const transition = byId('transition').value;
+  const fades = transition === 'fade' || (transition === 'auto' &&
+    (/fade|gentle/.test(byId('prompt').value.toLowerCase()) || byId('style').value !== 'energetic'));
+  const clipVolume = Number(byId('clip-volume').value)/100;
+  const musicVolume = Number(byId('music-volume').value)/100;
+  const musicFade = byId('music-fade').checked;
+  const cutDuration = durationOfCut();
+  const useMusic = soundtrack && musicVolume > 0;
+  const useClipAudio = clipVolume > 0 && shots.some(shot => !media.find(item => item.id === shot.id).isPhoto);
   const visuals = [];
   let audio;
   let musicSource;
+  let musicGain;
   let stream;
   let recorder;
   let recording;
@@ -649,20 +676,25 @@ async function playSequence(record) {
   document.addEventListener('visibilitychange', checkVisibility);
   try {
     status('Milo is getting your film ready…');
-    if (soundtrack || shots.some(shot => !media.find(item => item.id === shot.id).isPhoto)) {
+    if (useMusic || useClipAudio) {
       audio = new AudioContext();
       await audio.resume();
     }
     const mix = audio?.createMediaStreamDestination();
     const output = record ? mix : audio?.destination;
-    if (soundtrack) {
+    const clipGain = useClipAudio ? audio.createGain() : null;
+    if (clipGain) {
+      clipGain.gain.value = clipVolume;
+      clipGain.connect(output);
+    }
+    if (useMusic) {
       const buffer = await audio.decodeAudioData(await soundtrack.arrayBuffer());
       musicSource = audio.createBufferSource();
       musicSource.buffer = buffer;
       musicSource.loop = true;
-      const volume = audio.createGain();
-      volume.gain.value = .25;
-      musicSource.connect(volume).connect(output);
+      musicGain = audio.createGain();
+      musicGain.gain.value = musicLevel(musicVolume,0,cutDuration,musicFade);
+      musicSource.connect(musicGain).connect(output);
     }
     for (const shot of shots) {
       if (cancelled) break;
@@ -671,16 +703,19 @@ async function playSequence(record) {
       visuals.push(visual);
       if (!item.isPhoto) {
         await seek(visual, shot.start);
-        visual.muted = false;
-        audio.createMediaElementSource(visual).connect(output);
+        if (clipGain) {
+          visual.muted = false;
+          audio.createMediaElementSource(visual).connect(clipGain);
+        }
       }
     }
     if (cancelled) throw new Error('Playback stopped.');
     paint(visuals[0], shots[0].caption, fades ? 0 : 1, preset, 0);
     if (record) {
-      stream = screen.captureStream(30);
+      stream = screen.captureStream(fps);
       for (const track of mix?.stream.getAudioTracks() || []) stream.addTrack(track);
-      recorder = new MediaRecorder(stream, {mimeType:selectedMime, videoBitsPerSecond:4500000});
+      const videoBitsPerSecond = {480:2500000,720:4500000,1080:8000000}[resolution];
+      recorder = new MediaRecorder(stream,{mimeType:selectedMime,videoBitsPerSecond});
       const chunks = [];
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
       recording = new Promise(resolve => {
@@ -702,8 +737,10 @@ async function playSequence(record) {
         const draw = time => {
           const elapsed = (time-start)/1000;
           if (cancelled || elapsed >= shot.length) { resolve(); return; }
-          const opacity = fades ? Math.max(0,Math.min(1, elapsed/.22, (shot.length-elapsed)/.22)) : 1;
-          paint(visual,shot.caption,opacity,preset,shotStart+elapsed);
+          const timeInCut = shotStart + elapsed;
+          if (musicGain && musicFade) musicGain.gain.setTargetAtTime(musicLevel(musicVolume,timeInCut,cutDuration,true),audio.currentTime,.025);
+          const opacity = fades ? fadeThroughBlack(elapsed,shot.length) : 1;
+          paint(visual,shot.caption,opacity,preset,timeInCut);
           requestAnimationFrame(draw);
         };
         requestAnimationFrame(draw);
@@ -720,10 +757,10 @@ async function playSequence(record) {
       downloadUrl = URL.createObjectURL(file);
       const link = byId('download');
       link.href = downloadUrl;
-      link.download = (byId('title').value.trim().replace(/[^\p{L}\p{N}_ -]/gu,'') || 'clipmochi') + (selectedMime.includes('mp4') ? '.mp4' : '.webm');
+      link.download = (byId('title').value.trim().replace(/[^\p{L}\p{N}_ -]/gu,'') || 'clipmochi') + '.' + format;
       link.hidden = false;
       link.click();
-      status('Film ready · ' + (selectedMime.includes('mp4') ? 'MP4' : 'WebM'));
+      status('Film ready · ' + format.toUpperCase() + ' · ' + screen.width + ' × ' + screen.height + ' px');
     } else {
       status('Preview finished.');
     }
@@ -758,11 +795,27 @@ for (const type of ['dragover','dragleave','drop']) drop.addEventListener(type, 
   drop.classList.toggle('active', type === 'dragover' && !busy);
   if (type === 'drop') void importFiles([...event.dataTransfer.files]);
 });
-byId('music').addEventListener('change', event => {
+byId('music').addEventListener('change',event => {
+  if (!event.target.files[0]) return;
   soundtrack = event.target.files[0];
-  status(soundtrack ? 'Music selected · ' + soundtrack.name : 'Background music removed.');
+  event.target.value = '';
+  updateOutputDetails();
   save();
 });
+byId('remove-music').addEventListener('click',() => {
+  soundtrack = undefined;
+  updateOutputDetails();
+  save();
+  byId('music').focus();
+});
+for (const id of outputFields) {
+  byId(id).addEventListener('input',updateOutputDetails);
+  byId(id).addEventListener('change',save);
+}
+byId('music-fade').addEventListener('change',save);
+for (const option of byId('video-format').options) {
+  if (option.value !== 'auto') option.disabled = !formats.has(option.value);
+}
 byId('cut').addEventListener('click', makeCut);
 byId('scrub').addEventListener('input',event => setPlayhead(Number(event.target.value)));
 byId('split').addEventListener('click',splitAtPlayhead);
@@ -771,6 +824,7 @@ byId('redo').addEventListener('click',() => restoreCut(redoStack,undoStack));
 byId('play').addEventListener('click', () => cancelPlayback ? cancelPlayback() : void playSequence(false));
 byId('export').addEventListener('click', () => void playSequence(true));
 for (const id of fields) byId(id).addEventListener('change', () => {
+  if (id === 'ratio') updateOutputDetails();
   save();
   if (id === 'style' || id === 'ratio') requestFrame();
 });
@@ -800,6 +854,14 @@ try {
     captions = saved.captions ?? [];
     showSubtitles = saved.showSubtitles ?? true;
     soundtrack = saved.music;
+    for (const id of outputFields) {
+      const control = byId(id);
+      const value = saved.output?.[id];
+      if (value === undefined) continue;
+      if (control instanceof HTMLSelectElement && !Array.from(control.options).some(option => option.value === value && !option.disabled)) continue;
+      control.value = value;
+    }
+    byId('music-fade').checked = saved.musicFade ?? false;
     fields.forEach((id,index) => { byId(id).value = saved.values[index]; });
     status(soundtrack ? 'Project restored · Music: ' + soundtrack.name : 'Project restored from this browser.');
   }
@@ -815,6 +877,7 @@ try {
     save();
   }
   byId('burn-captions').checked = showSubtitles;
+  updateOutputDetails();
   renderSubtitles();
   render();
   setBusy(false);
