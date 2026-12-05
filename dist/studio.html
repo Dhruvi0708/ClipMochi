@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Turn everyday moments into little films in a calm, browser-based editing studio.">
+<title>Studio · ClipMochi</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='10' fill='%23714ed0'/%3E%3Cpath d='M13 9l11 7-11 7z' fill='white'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body class="studio-page">
+<header><div class="wrap header"><a class="brand" href="./"><span class="logo" aria-hidden="true">▶</span>Clip<span>Mochi</span></a><nav aria-label="Main navigation"><a class="button small secondary" href="./">Back to homepage</a></nav></div></header>
+<main class="wrap">
+<section class="section studio" id="studio"><div class="section-heading"><p class="overline">THE STUDIO</p><h2>Let’s make a film.</h2><p>Add your media, shape the timeline, and export your film.</p></div><div class="workspace">
+<div class="setup"><label for="title">Project title</label><input id="title" maxlength="80" value="My little film">
+<label class="drop" id="drop" for="media"><span aria-hidden="true">⇧</span><strong>Add your photos and videos</strong><small>Browse files or drop them here</small></label><input class="visually-hidden" tabindex="-1" id="media" type="file" accept="image/*,video/*" multiple>
+<ul id="library" aria-label="Imported media"></ul>
+<label for="prompt">Direction for Milo</label><textarea id="prompt" rows="2" placeholder="Try “make it quick and fade out” or “put photos last”"></textarea>
+<div class="fields"><div><label for="style">Style</label><select id="style"><option value="memory">Memory Film</option><option value="cinematic">Cinematic</option><option value="energetic">Energetic</option></select></div><div><label for="ratio">Frame</label><select id="ratio"><option value="wide">16:9 Landscape</option><option value="tall">9:16 Portrait</option><option value="square">1:1 Square</option></select></div></div>
+<label for="music">Background music <small>(optional)</small></label><input id="music" type="file" accept="audio/*"><button class="button primary" id="cut" disabled>✦ Make a rough cut</button>
+</div>
+<div class="editing"><div class="preview"><canvas id="screen" width="960" height="540" aria-label="Film preview"></canvas><p id="empty">Your film will appear here.</p></div><div class="toolbar"><button class="button secondary" id="play" disabled>Preview</button><button class="button primary" id="export" disabled>Download video</button></div><p class="status" id="status" role="status"></p><a class="button secondary" id="download" hidden>Save rendered video</a><h3>Timeline</h3>
+<div class="timeline-tools">
+  <div class="timeline-scrub"><label for="scrub">Playhead</label><output id="scrub-time" for="scrub">0.00 / 0.00 s</output>
+  <input id="scrub" type="range" min="0" max="0" value="0" step="0.01" disabled></div>
+  <div class="timeline-actions"><button class="button secondary" id="split" disabled>Split at playhead</button><button class="button secondary" id="undo" disabled>Undo</button><button class="button secondary" id="redo" disabled>Redo</button></div>
+</div>
+<p class="hint">Preview, reorder, or trim shots. Use + in the media list to add a shot.</p><ol id="timeline"></ol>
+<section class="caption-panel" aria-labelledby="caption-title">
+  <h3 id="caption-title">Subtitles</h3>
+  <p class="hint">Set subtitle times in seconds from the start of the film.</p>
+  <div class="caption-actions">
+    <button class="button secondary" id="add-caption" type="button" disabled>Add at playhead</button>
+    <button class="button secondary" id="import-captions" type="button">Import SRT</button>
+    <input id="caption-file" type="file" accept=".srt,application/x-subrip" hidden>
+  </div>
+  <ol id="caption-list" aria-label="Timed subtitles"></ol>
+  <div class="caption-actions">
+    <label class="caption-burn"><input id="burn-captions" type="checkbox" checked> Include subtitles in video</label>
+    <button class="button secondary" id="save-srt" type="button" disabled>Download SRT</button>
+    <button class="button secondary" id="save-vtt" type="button" disabled>Download VTT</button>
+  </div>
+</section>
+</div>
+</div></section>
+</main>
+<footer class="wrap"><a class="brand" href="./"><span class="logo" aria-hidden="true">▶</span>Clip<span>Mochi</span></a><span>Little clips. Big stories.</span></footer>
+</body></html>
+
+

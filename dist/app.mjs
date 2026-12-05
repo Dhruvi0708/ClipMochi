@@ -1,3 +1,5 @@
+import {readSrt,subtitleFile,subtitlesAt} from './subtitles.mjs';
+
 const byId = id => document.getElementById(id);
 const screen = byId('screen');
 const context = screen.getContext('2d');
@@ -9,6 +11,8 @@ const presets = {
 const frames = { wide: [960,540], tall: [540,960], square: [720,720] };
 let media = [];
 let shots = [];
+let captions = [];
+let showSubtitles = true;
 const undoStack = [];
 const redoStack = [];
 let playhead = 0;
@@ -31,7 +35,7 @@ function save() {
   const snapshot = {
     media: media.map(({id,file,duration,score,highlight,scene}) => ({id,file,duration,score,highlight,scene})),
     shots: shots.map(shot => ({...shot})), values: fields.map(id => byId(id).value),
-    music: soundtrack
+    music: soundtrack, captions:captions.map(cue => ({...cue})), showSubtitles
   };
   persistence = persistence.then(async () => {
     const db = await database;
@@ -45,19 +49,22 @@ function save() {
   }).catch(() => status('Local project saving is unavailable. Keep this tab open until you export.'));
 }
 let soundtrack;
-const styleButtons = [...document.querySelectorAll('[data-style]')];
-function activeStyle() {
-  styleButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.style === byId('style').value));
-}
 function controls() {
   byId('cut').disabled = busy || !media.length;
   byId('scrub').disabled = busy || !shots.length;
   byId('undo').disabled = busy || !undoStack.length;
   byId('redo').disabled = busy || !redoStack.length;
+  const duration = durationOfCut();
+  byId('add-caption').disabled = busy || playhead >= duration;
+  const hasSubtitles = captions.some(cue => cue.text.trim() && (duration === 0 || cue.start < duration));
+  byId('save-srt').disabled = busy || !hasSubtitles;
+  byId('save-vtt').disabled = busy || !hasSubtitles;
+  byId('import-captions').disabled = busy;
+  byId('burn-captions').disabled = busy;
   const selection = shotAt(playhead);
   byId('split').disabled = busy || !selection || selection.offset < .15 || selection.shot.length - selection.offset < .15;
   for (const id of ['play','export']) byId(id).disabled = busy || !shots.length;
-  for (const element of document.querySelectorAll('#library button, #timeline button, #timeline input, .setup input, .setup select, .setup textarea, [data-style]')) element.disabled = busy;
+  for (const element of document.querySelectorAll('#library button, #timeline button, #timeline input, #caption-list button, #caption-list input, #caption-list textarea, .setup input, .setup select, .setup textarea')) element.disabled = busy;
 }
 function setBusy(value) {
   busy = value;
@@ -387,7 +394,151 @@ function makeCut() {
   status('Rough cut ready · ' + shots.length + ' shots · ' + shots.reduce((total,shot) => total + shot.length,0).toFixed(1) + ' seconds');
 }
 
-function paint(visual, caption, brightness, preset) {
+function updateSubtitles() {
+  controls();
+  save();
+  requestFrame();
+}
+
+function renderSubtitles() {
+  const list = byId('caption-list');
+  list.replaceChildren();
+  captions.forEach((cue,index) => {
+    const row = document.createElement('li');
+    row.className = 'caption-row';
+    for (const [label,key] of [['Start (s)','start'],['End (s)','end'],['Subtitle text','text']]) {
+      const wrapper = document.createElement('label');
+      wrapper.textContent = label;
+      const input = document.createElement(key === 'text' ? 'textarea' : 'input');
+      input.value = String(cue[key]);
+      if (key === 'text') {
+        wrapper.className = 'caption-copy';
+        input.rows = 2;
+        input.addEventListener('input',() => {
+          cue.text = input.value;
+          requestFrame();
+          controls();
+        });
+        input.addEventListener('change',save);
+        row.append(button('×','Remove subtitle ' + (index+1),() => {
+          captions.splice(index,1);
+          renderSubtitles();
+          updateSubtitles();
+        }));
+      } else {
+        input.type = 'number';
+        input.step = '.001';
+        input.min = '0';
+        input.addEventListener('change',() => {
+          const value = input.valueAsNumber;
+          if (!Number.isFinite(value) || value < 0 || (key === 'start' ? value >= cue.end : value <= cue.start)) {
+            input.value = String(cue[key]);
+            status('Subtitle end must be after its start.');
+            return;
+          }
+          cue[key] = value;
+          updateSubtitles();
+        });
+      }
+      wrapper.append(input);
+      row.append(wrapper);
+    }
+    list.append(row);
+  });
+  controls();
+}
+
+function addSubtitle() {
+  const duration = durationOfCut();
+  if (busy || playhead >= duration) return;
+  captions.push({start:Math.round(playhead*1000)/1000,end:Math.round(Math.min(duration,playhead+2.5)*1000)/1000,text:''});
+  renderSubtitles();
+  updateSubtitles();
+  byId('caption-list').lastElementChild.querySelector('textarea').focus();
+}
+
+async function importSubtitles(file) {
+  if (!file || busy) return;
+  setBusy(true);
+  try {
+    const {cues,skipped} = readSrt(await file.text());
+    if (cues.length) {
+      captions = [...captions,...cues].sort((a,b) => a.start-b.start);
+      renderSubtitles();
+      save();
+    }
+    status(cues.length ? 'Imported ' + cues.length + (cues.length === 1 ? ' subtitle' : ' subtitles') +
+      (skipped ? ' (' + skipped + ' invalid entries skipped).' : '.') : 'This file has no readable SRT subtitles.');
+  } catch {
+    status('Could not read the subtitle file.');
+  } finally {
+    setBusy(false);
+    requestFrame();
+  }
+}
+
+function downloadSubtitles(format) {
+  const {count,content} = subtitleFile(captions,format,durationOfCut());
+  if (!count) {
+    status('Add subtitle text within the film to download a subtitle file.');
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([content],{type:format === 'vtt' ? 'text/vtt' : 'text/plain;charset=utf-8'}));
+  const link = document.createElement('a');
+  link.href = url;
+  const title = byId('title').value.trim().replace(/[^\p{L}\p{N}_ -]/gu,'');
+  link.download = (title || 'clipmochi') + '.' + format;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url),1000);
+}
+
+let subtitleLayout;
+function layoutSubtitles(text,width,height) {
+  const max = width*.84;
+  const ideal = Math.round(Math.min(width,height)*.047);
+  let size = ideal;
+  let lines;
+  do {
+    context.font = '600 ' + size + 'px sans-serif';
+    lines = text.split('\n').flatMap(paragraph => {
+      const result = [];
+      let line = '';
+      for (const word of paragraph.split(/\s+/)) {
+        const next = line ? line + ' ' + word : word;
+        if (line && context.measureText(next).width > max) {
+          result.push(line);
+          line = word;
+        } else {
+          line = next;
+        }
+      }
+      return [...result,line];
+    });
+    if (lines.length * size * 1.2 <= height*.42 || size <= 9) break;
+    size = Math.max(9,Math.floor(size*.87));
+  } while (size > 0);
+  const lineHeight = size*1.24;
+  const contentWidth = lines.reduce((widest,line) => Math.max(widest,Math.min(max,context.measureText(line).width)),0);
+  return {text,width,height,max,lines,size,lineHeight,contentWidth};
+}
+
+function drawSubtitles(text,width,height) {
+  if (!text) return;
+  if (subtitleLayout?.text !== text || subtitleLayout.width !== width || subtitleLayout.height !== height) {
+    subtitleLayout = layoutSubtitles(text,width,height);
+  }
+  const {max,lines,size,lineHeight,contentWidth} = subtitleLayout;
+  context.font = '600 ' + size + 'px sans-serif';
+  const top = height*.94-lines.length*lineHeight;
+  const margin = size*.36;
+  context.fillStyle = '#1e172ce8';
+  context.fillRect((width-contentWidth)/2-margin,top-margin,contentWidth+margin*2,lineHeight*lines.length+margin*2);
+  context.fillStyle = '#fff';
+  context.textAlign = 'center';
+  lines.forEach((line,index) => context.fillText(line,width/2,top+size+index*lineHeight,max));
+}
+
+function paint(visual, caption, brightness, preset, time) {
   const {width,height} = screen;
   const sourceWidth = visual.videoWidth || visual.naturalWidth;
   const sourceHeight = visual.videoHeight || visual.naturalHeight;
@@ -400,16 +551,19 @@ function paint(visual, caption, brightness, preset) {
   context.globalAlpha = brightness;
   context.drawImage(visual,(width-w)/2,(height-h)/2,w,h);
   context.filter = 'none';
+  const subtitle = showSubtitles ? subtitlesAt(captions,time) : '';
   if (caption) {
+    const titleY = height*(subtitle ? .20 : .84);
     context.font = '600 ' + Math.round(Math.min(width,height) * .055) + 'px sans-serif';
     const textWidth = Math.min(width * .9, context.measureText(caption).width);
     context.fillStyle = '#201a2cde';
-    context.fillRect((width-textWidth)/2-12,height*.84-26,textWidth+24,48);
+    context.fillRect((width-textWidth)/2-12,titleY-26,textWidth+24,48);
     context.fillStyle = '#fff';
     context.textAlign = 'center';
-    context.fillText(caption,width/2,height*.84+7,width*.9);
+    context.fillText(caption,width/2,titleY+7,width*.9);
   }
   context.globalAlpha = 1;
+  drawSubtitles(subtitle,width,height);
 }
 let previewVisual;
 let previewAsset;
@@ -446,7 +600,7 @@ async function drawStill() {
           screen.width = width;
           screen.height = height;
         }
-        paint(previewVisual,shot.caption,1,presets[byId('style').value]);
+        paint(previewVisual,shot.caption,1,presets[byId('style').value],playhead);
         byId('empty').hidden = true;
       } catch (error) {
         releasePreview();
@@ -522,7 +676,7 @@ async function playSequence(record) {
       }
     }
     if (cancelled) throw new Error('Playback stopped.');
-    paint(visuals[0], shots[0].caption, fades ? 0 : 1, preset);
+    paint(visuals[0], shots[0].caption, fades ? 0 : 1, preset, 0);
     if (record) {
       stream = screen.captureStream(30);
       for (const track of mix?.stream.getAudioTracks() || []) stream.addTrack(track);
@@ -536,6 +690,7 @@ async function playSequence(record) {
       recorder.start(250);
     }
     musicSource?.start();
+    let shotStart = 0;
     for (const [index, shot] of shots.entries()) {
       if (cancelled) break;
       const visual = visuals[index];
@@ -548,12 +703,13 @@ async function playSequence(record) {
           const elapsed = (time-start)/1000;
           if (cancelled || elapsed >= shot.length) { resolve(); return; }
           const opacity = fades ? Math.max(0,Math.min(1, elapsed/.22, (shot.length-elapsed)/.22)) : 1;
-          paint(visual,shot.caption,opacity,preset);
+          paint(visual,shot.caption,opacity,preset,shotStart+elapsed);
           requestAnimationFrame(draw);
         };
         requestAnimationFrame(draw);
       });
       activeVideo?.pause();
+      shotStart += shot.length;
     }
     if (recorder?.state === 'recording') recorder.stop();
     const file = recording && await recording;
@@ -615,18 +771,21 @@ byId('redo').addEventListener('click',() => restoreCut(redoStack,undoStack));
 byId('play').addEventListener('click', () => cancelPlayback ? cancelPlayback() : void playSequence(false));
 byId('export').addEventListener('click', () => void playSequence(true));
 for (const id of fields) byId(id).addEventListener('change', () => {
-  activeStyle();
   save();
   if (id === 'style' || id === 'ratio') requestFrame();
 });
-for (const element of styleButtons) element.addEventListener('click', () => {
-  byId('style').value = element.dataset.style;
-  activeStyle();
-  save();
-  requestFrame();
-  byId('studio').scrollIntoView();
+byId('add-caption').addEventListener('click',addSubtitle);
+byId('import-captions').addEventListener('click',() => byId('caption-file').click());
+byId('caption-file').addEventListener('change',event => {
+  void importSubtitles(event.target.files[0]);
+  event.target.value = '';
 });
-activeStyle();
+byId('burn-captions').addEventListener('change',event => {
+  showSubtitles = event.target.checked;
+  updateSubtitles();
+});
+byId('save-srt').addEventListener('click',() => downloadSubtitles('srt'));
+byId('save-vtt').addEventListener('click',() => downloadSubtitles('vtt'));
 setBusy(true);
 try {
   const db = await database;
@@ -638,14 +797,25 @@ try {
   if (saved) {
     media = saved.media.map(item => ({...item, url:URL.createObjectURL(item.file), isPhoto:item.file.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(item.file.name)}));
     shots = saved.shots;
+    captions = saved.captions ?? [];
+    showSubtitles = saved.showSubtitles ?? true;
     soundtrack = saved.music;
     fields.forEach((id,index) => { byId(id).value = saved.values[index]; });
-    activeStyle();
     status(soundtrack ? 'Project restored · Music: ' + soundtrack.name : 'Project restored from this browser.');
   }
 } catch {
   status('Local project saving is unavailable. You can still edit and export.');
 } finally {
+  const locationURL = new URL(location.href);
+  const style = locationURL.searchParams.get('style');
+  if (Object.hasOwn(presets,style)) {
+    byId('style').value = style;
+    locationURL.searchParams.delete('style');
+    history.replaceState(history.state,'',locationURL);
+    save();
+  }
+  byId('burn-captions').checked = showSubtitles;
+  renderSubtitles();
   render();
   setBusy(false);
   requestFrame();

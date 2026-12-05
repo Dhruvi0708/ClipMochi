@@ -1,4 +1,8 @@
 (() => {
+  if (location.hash === '#studio') {
+    location.replace('studio.html');
+    return;
+  }
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   if (location.hash || reducedMotion.matches) return;
   const root = document.documentElement;
