@@ -49,6 +49,45 @@
   <summary>Storyboard</summary>
   <ol id="storyboard-scenes" aria-label="Story order"></ol>
 </details>
+<details class="storyboard-panel" id="story-director">
+  <summary>AI Story Director</summary>
+  <p class="hint">Milo uses your direction, clip descriptions, and existing subtitles to suggest an opening, middle, and ending.</p>
+  <details class="story-notes"><summary>Describe your clips</summary><div id="story-notes"></div></details>
+  <div class="version-form">
+    <label for="story-duration">Target length in seconds</label><input id="story-duration" type="number" min="1" max="999" value="30">
+    <button id="generate-story" class="button secondary" type="button" disabled>Plan a story</button>
+  </div>
+  <p class="hint">The first run downloads an on-device model. Your notes and footage stay in this browser.</p>
+  <p id="story-status" class="hint" role="status"></p>
+  <button id="cancel-story" class="button secondary" type="button" hidden>Cancel planning</button>
+  <ol id="story-proposal" aria-label="Proposed story order"></ol>
+  <button id="apply-story" class="button primary" type="button" hidden>Apply to timeline</button>
+</details>
+<details class="storyboard-panel" id="edit-current">
+  <summary>Edit the current cut</summary>
+  <form id="cut-command-form" class="version-form">
+    <label for="cut-command">Editing instruction</label><input id="cut-command" placeholder="Shorten to 10 seconds" maxlength="100" required>
+    <button id="apply-command" class="button secondary" type="submit" disabled>Apply edit</button>
+  </form>
+  <p id="command-status" class="hint" role="status"></p>
+</details>
+<details class="storyboard-panel" id="cut-review">
+  <summary>Review the cut</summary>
+  <p class="hint">Check shot pacing, repeated footage, subtitle timing, and audio levels.</p>
+  <button class="button secondary" id="run-review" type="button" disabled>Check timeline</button>
+  <p id="review-status" class="hint" role="status"></p>
+  <ul id="review-findings"></ul>
+</details>
+<details id="version-history" class="storyboard-panel">
+  <summary>Version history</summary>
+  <p class="hint">Save a named copy of this edit. Restoring a version saves a backup of the current edit first.</p>
+  <form id="version-form" class="version-form">
+    <label for="version-name">Version name</label><input id="version-name" maxlength="60" required placeholder="First cut">
+    <button class="button secondary" id="save-version" type="submit">Save version</button>
+  </form>
+  <p id="version-status" class="hint" role="status"></p>
+  <ul id="saved-versions" aria-label="Saved versions"></ul>
+</details>
 <h3>Timeline</h3>
 <div class="timeline-tools">
   <div class="timeline-scrub"><label for="scrub">Playhead</label><output id="scrub-time" for="scrub">0.00 / 0.00 s</output>

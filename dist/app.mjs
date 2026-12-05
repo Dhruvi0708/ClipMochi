@@ -1,5 +1,7 @@
+import {reviseCut,reviewCut} from './cut-review.mjs';
+import {storyCandidates,requestStory,orderStory} from './story-director.mjs';
 import {renderAudioMix} from './audio-export.mjs';
-import {readProject,saveProject} from './projects-store.mjs';
+import {readProject,saveProject,saveVersion,projectVersions,restoreVersion} from './projects-store.mjs';
 import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,musicLevel,videoBitrate} from './export-settings.mjs';
 import {readSrt,subtitleFile,subtitlesAt} from './subtitles.mjs';
 import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
@@ -23,6 +25,8 @@ let media = [];
 let shots = [];
 let captions = [];
 let transcription;
+let storyPlanning;
+let proposedStory;
 let showSubtitles = true;
 const undoStack = [];
 const redoStack = [];
@@ -40,17 +44,21 @@ const status = message => { byId('status').textContent = message; };
 const fields = ['title', 'prompt', 'style', 'ratio'];
 const outputFields = ['clip-volume','music-volume','transition','resolution','frame-rate','video-format','video-quality'];
 
-function save() {
-  clearTimeout(textSaveTimer);
-  textSaveTimer = undefined;
-  const snapshot = {
+function projectSnapshot() {
+  return {
     media:media.map(({url,...item}) => ({...item})),
     shots: shots.map(shot => ({...shot})), values: fields.map(id => byId(id).value),
     music: soundtrack, captions:captions.map(cue => ({...cue})), showSubtitles,
     output:Object.fromEntries(outputFields.map(id => [id,byId(id).value])),
     musicFade:byId('music-fade').checked,
-    captionLanguage:byId('caption-language').value
+    captionLanguage:byId('caption-language').value,
+    storyDuration:byId('story-duration').value
   };
+}
+function save() {
+  clearTimeout(textSaveTimer);
+  textSaveTimer = undefined;
+  const snapshot = projectSnapshot();
   persistence = persistence.then(async () => {
     projectRevision = await saveProject(projectId,snapshot,projectRevision);
   }).catch(error => status(error.message || 'Local project saving is unavailable. Keep this tab open until you export.'));
@@ -71,6 +79,14 @@ function updateOutputDetails() {
 }
 function controls() {
   byId('cut').disabled = busy || !media.length;
+  byId('run-review').disabled = busy || !shots.length;
+  byId('apply-command').disabled = busy || !shots.length;
+  byId('cut-command').disabled = busy || !shots.length;
+  byId('generate-story').disabled = busy || media.length < 2;
+  byId('cancel-story').hidden = !storyPlanning;
+  byId('cancel-story').disabled = storyPlanning?.signal.aborted ?? false;
+  byId('apply-story').disabled = busy;
+  byId('story-duration').disabled = busy;
   byId('media-search').disabled = busy || !media.length;
   byId('scrub').disabled = busy || !shots.length;
   byId('undo').disabled = busy || !undoStack.length;
@@ -94,7 +110,7 @@ function controls() {
   const usableClipAudio = Number(byId('clip-volume').value) > 0 &&
     shots.some(shot => media.some(item => item.id === shot.id && !item.isPhoto));
   byId('export-audio').disabled = busy || !shots.length || !(usableMusic || usableClipAudio);
-  for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
+  for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #version-form input, #version-form button, #saved-versions button, #story-notes input, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
 }
 function setBusy(value) {
   busy = value;
@@ -348,6 +364,8 @@ function splitAtPlayhead() {
   status('Shot split at ' + playhead.toFixed(2) + ' seconds.');
 }
 function update() {
+  byId('review-status').textContent = '';
+  byId('review-findings').replaceChildren();
   render();
   save();
   requestFrame();
@@ -390,6 +408,7 @@ function render() {
     }),button('×','Remove ' + item.file.name,() => {
       URL.revokeObjectURL(item.url);
       media = media.filter(asset => asset !== item);
+      if (proposedStory?.includes(item.id)) { proposedStory = undefined; renderProposal(); }
       shots = shots.filter(shot => shot.id !== item.id);
       undoStack.length = 0;
       redoStack.length = 0;
@@ -478,6 +497,7 @@ function render() {
     context.clearRect(0,0,screen.width,screen.height);
   }
   renderStoryboard();
+  renderStoryNotes();
   refreshPlayhead();
   updateOutputDetails();
 }
@@ -513,6 +533,79 @@ function renderStoryboard() {
     board.append(scene);
   }
 }
+function renderStoryNotes() {
+  const pane = byId('story-notes');
+  pane.replaceChildren();
+  for (const asset of media) {
+    const label = document.createElement('label');
+    label.textContent = asset.file.name;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 180;
+    input.value = asset.storyNote ?? '';
+    input.placeholder = 'What happens in this clip?';
+    input.addEventListener('change',() => {
+      asset.storyNote = input.value;
+      save();
+    });
+    label.append(input);
+    pane.append(label);
+  }
+}
+function renderProposal() {
+  const board = byId('story-proposal');
+  board.replaceChildren();
+  byId('apply-story').hidden = !proposedStory;
+  for (const id of proposedStory ?? []) {
+    const asset = media.find(item => item.id === id);
+    const row = document.createElement('li');
+    row.textContent = asset.file.name + (asset.pinned ? ' · Must include' : '');
+    board.append(row);
+  }
+}
+function storyLength() {
+  return Math.min(999,Math.max(1,Number(byId('story-duration').value) || 30));
+}
+async function generateStory() {
+  if (busy || media.length < 2) return;
+  const report = message => { byId('story-status').textContent = message; };
+  const candidates = storyCandidates(media,shots,captions);
+  storyPlanning = new AbortController();
+  proposedStory = undefined;
+  renderProposal();
+  setBusy(true);
+  try {
+    const direction = byId('prompt').value.trim().slice(0,800) || 'Create a clear story with a beginning, middle, and ending.';
+    const style = byId('style').selectedOptions[0].textContent;
+    const {signal} = storyPlanning;
+    const scores = await requestStory(candidates,direction,storyLength(),style,signal,report);
+    signal.throwIfAborted();
+    proposedStory = orderStory(candidates,scores,storyLength(),media.filter(asset => asset.pinned).map(asset => asset.id));
+    renderProposal();
+    report('Review Milo’s proposed order before applying it.');
+  } catch (error) {
+    report(storyPlanning.signal.aborted ? 'Story planning cancelled.' : error.message);
+  } finally {
+    storyPlanning = undefined;
+    setBusy(false);
+  }
+}
+function applyStory() {
+  if (busy || !proposedStory?.length) return;
+  const selected = proposedStory.map(id => media.find(asset => asset.id === id)).filter(Boolean);
+  if (!selected.length) return;
+  rememberCut();
+  const each = Math.max(.15,storyLength()/selected.length);
+  shots = selected.map(asset => draftShot(asset,Math.min(each,asset.duration)));
+  playhead = 0;
+  proposedStory = undefined;
+  renderProposal();
+  byId('storyboard').open = true;
+  update();
+  byId('story-status').textContent = 'Story applied · ' + durationOfCut().toFixed(1) + ' seconds.' +
+    (captions.length ? ' Review or regenerate your existing subtitles for the new order.' : '');
+}
+
 function draftShot(item,length) {
   const [sceneStart,sceneEnd] = item.scene ?? [0,item.duration];
   const duration = Math.min(length,item.duration,Math.max(.15,sceneEnd-sceneStart));
@@ -1040,6 +1133,106 @@ byId('split').addEventListener('click',splitAtPlayhead);
 byId('undo').addEventListener('click',() => restoreCut(undoStack,redoStack));
 byId('redo').addEventListener('click',() => restoreCut(redoStack,undoStack));
 byId('play').addEventListener('click', () => cancelPlayback ? cancelPlayback() : void playSequence(false));
+let versionsBusy = false;
+const versionDate = new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
+function versionStatus(message) {
+  byId('version-status').textContent = message;
+}
+async function renderVersions() {
+  const versions = await projectVersions(projectId);
+  const list = byId('saved-versions');
+  list.replaceChildren();
+  for (const version of versions) {
+    const row = document.createElement('li');
+    const info = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = version.label;
+    const detail = document.createElement('small');
+    detail.textContent = versionDate.format(version.createdAt) + ' · ' +
+      version.shots + (version.shots === 1 ? ' shot' : ' shots') + ' · ' + version.duration.toFixed(1) + ' s';
+    const restore = button('Restore','Restore ' + version.label,() => void versionAction(async () => {
+      await restoreVersion(projectId,version.id,projectRevision,projectSnapshot());
+      location.reload();
+    }));
+    restore.className = 'button secondary';
+    info.append(title,detail);
+    row.append(info,restore);
+    list.append(row);
+  }
+  if (!versions.length) versionStatus('Save a version to keep this cut for later.');
+}
+async function versionAction(work) {
+  if (busy || versionsBusy) return;
+  versionsBusy = true;
+  setBusy(true);
+  try {
+    if (textSaveTimer !== undefined) save();
+    await persistence;
+    await work();
+  } catch (error) {
+    versionStatus(error.message || 'Could not update version history.');
+  } finally {
+    versionsBusy = false;
+    setBusy(false);
+    requestFrame();
+  }
+}
+function editAssets() {
+  return new Map(media.map(item => [item.id,item]));
+}
+
+byId('cut-command-form').addEventListener('submit',event => {
+  event.preventDefault();
+  if (busy) return;
+  try {
+    const {shots:edited,description} = reviseCut(byId('cut-command').value,shots,editAssets());
+    rememberCut();
+    shots = edited;
+    update();
+    byId('command-status').textContent = description +
+      (captions.length ? ' Review subtitle timing after changing the cut.' : '');
+  } catch (error) {
+    byId('command-status').textContent = error.message;
+  }
+});
+
+byId('run-review').addEventListener('click',() => {
+  const results = reviewCut(shots,captions,{
+    clipVolume:Number(byId('clip-volume').value), musicVolume:Number(byId('music-volume').value),
+    withMusic:Boolean(soundtrack),assets:editAssets()
+  });
+  const list = byId('review-findings');
+  list.replaceChildren();
+  for (const result of results) {
+    const item = document.createElement('li');
+    item.textContent = result;
+    list.append(item);
+  }
+  byId('review-status').textContent = results.length ? results.length + ' item(s) to review.' :
+    'No pacing, repeat, subtitle timing, or audio-level flags found.';
+});
+byId('generate-story').addEventListener('click',() => void generateStory());
+byId('cancel-story').addEventListener('click',() => {
+  storyPlanning?.abort();
+  controls();
+});
+byId('apply-story').addEventListener('click',applyStory);
+byId('story-duration').addEventListener('change',save);
+byId('version-history').addEventListener('toggle',event => {
+  if (event.target.open) void renderVersions().catch(error => versionStatus(error.message));
+});
+byId('version-form').addEventListener('submit',event => {
+  event.preventDefault();
+  const field = byId('version-name');
+  const label = field.value.trim();
+  if (!label) return;
+  void versionAction(async () => {
+    await saveVersion(projectId,label,projectSnapshot(),projectRevision);
+    field.value = '';
+    await renderVersions();
+    versionStatus('Saved ' + label + '.');
+  });
+});
 byId('export').addEventListener('click',() => void playSequence(true));
 byId('export-audio').addEventListener('click',() => void downloadAudio());
 for (const id of ['title','prompt']) {
@@ -1084,6 +1277,7 @@ try {
     captions = saved.captions ?? [];
     showSubtitles = saved.showSubtitles ?? true;
     byId('caption-language').value = saved.captionLanguage ?? 'auto';
+    byId('story-duration').value = saved.storyDuration ?? '30';
     soundtrack = saved.music;
     for (const id of outputFields) {
       const control = byId(id);

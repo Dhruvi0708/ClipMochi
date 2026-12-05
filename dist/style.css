@@ -66,3 +66,16 @@
 .shot-transforms button{padding-inline:7px;font-size:13px}
 .shot-transforms button[aria-pressed=true]{background:#eadcff;color:#6342b4}
 #storyboard-scenes li .storyboard-actions{display:flex;flex-wrap:wrap;gap:3px;margin:0}
+.version-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:end;margin:8px 0}
+.version-form label{grid-column:1/-1;font-size:14px;font-weight:700}
+.version-form button,#saved-versions button{min-height:38px;padding:6px 9px;font-size:14px}
+#saved-versions{padding:0;list-style:none;margin:8px 0 0;max-height:235px;overflow:auto}
+#saved-versions li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-top:1px solid var(--line)}
+#saved-versions small{display:block;color:var(--muted)}
+.story-notes{margin-top:10px}
+.story-notes summary{color:var(--purple);font-size:14px}
+#story-notes{max-height:200px;overflow:auto;display:grid;gap:8px;margin-top:6px}
+#story-notes label{font-size:13px;font-weight:700;overflow-wrap:anywhere}
+#story-proposal{margin-block:8px}
+#story-proposal:empty{display:none}
+#story-status:not(:empty){margin-top:7px}
