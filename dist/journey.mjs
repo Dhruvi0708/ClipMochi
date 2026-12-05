@@ -1,6 +1,10 @@
 import { mountPointerRipples } from './pointer-ripples.mjs';
 import { mountRunawayStars } from './runaway-stars.mjs';
 
+if (document.documentElement.hasAttribute('data-opening')) {
+  await new Promise(resolve => addEventListener('clipmochi:opening-finished',resolve,{once:true}));
+}
+
 const svg = document.getElementById('film-route');
 const motionButton = document.querySelector('.motion-toggle');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');

@@ -11,10 +11,37 @@
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="journey.css">
+<link rel="stylesheet" href="opening.css">
+<script src="opening.js"></script>
 <script type="module" src="app.mjs"></script>
 <script type="module" src="journey.mjs"></script>
 </head>
 <body>
+<div class="opening-screen">
+  <div class="opening-scene" aria-hidden="true">
+    <div class="opening-mascot">
+      <div class="opening-shadow"></div>
+      <div class="opening-puppet">
+        <div class="opening-beret"></div>
+        <div class="opening-body">
+          <span class="opening-eyes"><i></i><i></i></span>
+          <span class="opening-cheeks"><i></i><i></i></span>
+          <span class="opening-smile"></span>
+        </div>
+        <span class="opening-foot left"></span><span class="opening-foot right"></span>
+      </div>
+    </div>
+    <div class="opening-burst">
+      <i style="--x:-130px;--y:-63px;--glint:#9c6bd5;--size:28px">✦</i>
+      <i style="--x:135px;--y:-53px;--glint:#cc8ebd;--size:22px">✧</i>
+      <i style="--x:-108px;--y:6px;--glint:#c88b51;--size:16px">✧</i>
+      <i style="--x:103px;--y:10px;--glint:#9d6bd9;--size:17px">✦</i>
+      <i style="--x:62px;--y:-103px;--glint:#c88b51;--size:19px">✦</i>
+    </div>
+    <div class="opening-wordmark">Clip<span>Mochi</span></div>
+  </div>
+  <button class="button secondary opening-skip" type="button">Skip intro</button>
+</div>
 <svg class="film-route" id="film-route" aria-hidden="true"></svg>
 <header><div class="wrap header"><a class="brand" href="#"><span class="logo" aria-hidden="true">▶</span>Clip<span>Mochi</span></a><nav aria-label="Main navigation"><a href="#how">How it works</a><a href="#styles">Styles</a><a class="button small primary" href="#studio">Open studio</a></nav></div></header>
 <main class="wrap">
