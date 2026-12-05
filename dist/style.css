@@ -37,3 +37,32 @@
 .speech-controls>div{flex:1;min-width:150px}
 .speech-controls button{min-height:42px;padding:8px 12px;font-size:14px}
 #speech-status:not(:empty){margin-top:8px;padding:8px 10px;background:#f0e7ff;border-radius:8px}
+.project-library{padding-block:clamp(30px,6vw,70px)}
+.project-heading{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:24px}
+.project-heading h1{font-size:clamp(40px,6vw,69px);margin:4px 0 6px}
+.project-search{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.project-search input[type=search]{width:min(100%,280px)}
+.project-search input[type=checkbox]{width:auto;accent-color:var(--purple)}
+.project-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:13px;list-style:none;padding:0}
+.project-grid li{background:white;border:1px solid var(--line);border-radius:16px;padding:17px;overflow-wrap:anywhere}
+.project-grid h2{font-size:24px;margin-top:0}
+.project-card-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:14px}
+.project-card-actions .button{font-size:14px;min-height:36px;padding:6px 10px}
+#library{max-height:235px}
+#library li{padding:5px 0;border-bottom:1px solid var(--line);justify-content:flex-start}
+.asset-thumbnail{width:58px;height:37px;border-radius:5px;object-fit:cover;flex:none}
+.asset-info{min-width:0;margin-right:auto}
+.asset-info strong,.asset-info small{display:block;overflow-wrap:anywhere}
+.asset-info small{font-size:12px;color:var(--muted)}
+.media-actions .icon[aria-pressed=true]{background:#eadcff;color:#6342b4}
+.storyboard-panel{margin:12px 0;padding:10px;border:1px solid var(--line);border-radius:12px;background:#fcf9ff}
+.storyboard-panel summary{cursor:pointer;font-weight:700}
+#storyboard-scenes{padding:0;margin:8px 0 0;list-style:none;display:grid;gap:6px;max-height:230px;overflow:auto}
+#storyboard-scenes li{display:flex;align-items:center;gap:8px;padding:6px;border:1px solid var(--line);border-radius:9px;background:white}
+#storyboard-scenes li div{display:grid;min-width:0;margin-right:auto;overflow-wrap:anywhere}
+.shot-transforms{display:flex;align-items:end;flex-wrap:wrap;gap:6px;padding-top:6px}
+.shot-transforms label{display:flex;align-items:center;gap:5px;font-size:13px}
+.shot-transforms select{width:auto;padding:4px}
+.shot-transforms button{padding-inline:7px;font-size:13px}
+.shot-transforms button[aria-pressed=true]{background:#eadcff;color:#6342b4}
+#storyboard-scenes li .storyboard-actions{display:flex;flex-wrap:wrap;gap:3px;margin:0}

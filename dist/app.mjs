@@ -1,4 +1,6 @@
-import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,musicLevel} from './export-settings.mjs';
+import {renderAudioMix} from './audio-export.mjs';
+import {readProject,saveProject} from './projects-store.mjs';
+import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,musicLevel,videoBitrate} from './export-settings.mjs';
 import {readSrt,subtitleFile,subtitlesAt} from './subtitles.mjs';
 import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
 
@@ -8,7 +10,13 @@ const context = screen.getContext('2d');
 const presets = {
   memory: { seconds: 3.5, filter: 'saturate(.87) sepia(.12) brightness(1.05)' },
   cinematic: { seconds: 4.5, filter: 'contrast(1.16) saturate(.86)' },
-  energetic: { seconds: 2, filter: 'saturate(1.25) contrast(1.06)' }
+  energetic: { seconds: 2, filter: 'saturate(1.25) contrast(1.06)' },
+  aesthetic: { seconds: 4, filter: 'saturate(.82) brightness(1.08) contrast(.94)' },
+  travel: { seconds: 3, filter: 'saturate(1.13) contrast(1.06)' },
+  professional: { seconds: 4, filter: 'contrast(1.03)' },
+  celebration: { seconds: 2.5, filter: 'saturate(1.22) brightness(1.06)' },
+  devotional: { seconds: 5, filter: 'sepia(.17) saturate(.88) brightness(1.04)' },
+  vintage: { seconds: 4, filter: 'sepia(.36) saturate(.76) contrast(.95)' }
 };
 const formats = supportedFormats(window.MediaRecorder);
 let media = [];
@@ -25,19 +33,18 @@ let scrubbing = false;
 let busy = false;
 let downloadUrl;
 let persistence = Promise.resolve();
+let textSaveTimer;
+const projectId = new URL(location.href).searchParams.get('project') || 'current';
+let projectRevision = 0;
 const status = message => { byId('status').textContent = message; };
 const fields = ['title', 'prompt', 'style', 'ratio'];
-const outputFields = ['clip-volume','music-volume','transition','resolution','frame-rate','video-format'];
+const outputFields = ['clip-volume','music-volume','transition','resolution','frame-rate','video-format','video-quality'];
 
-const database = new Promise((resolve, reject) => {
-  const request = indexedDB.open('clipmochi', 1);
-  request.onupgradeneeded = () => request.result.createObjectStore('projects');
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error);
-});
 function save() {
+  clearTimeout(textSaveTimer);
+  textSaveTimer = undefined;
   const snapshot = {
-    media: media.map(({id,file,duration,score,highlight,scene}) => ({id,file,duration,score,highlight,scene})),
+    media:media.map(({url,...item}) => ({...item})),
     shots: shots.map(shot => ({...shot})), values: fields.map(id => byId(id).value),
     music: soundtrack, captions:captions.map(cue => ({...cue})), showSubtitles,
     output:Object.fromEntries(outputFields.map(id => [id,byId(id).value])),
@@ -45,20 +52,18 @@ function save() {
     captionLanguage:byId('caption-language').value
   };
   persistence = persistence.then(async () => {
-    const db = await database;
-    await new Promise((resolve, reject) => {
-      const transaction = db.transaction('projects', 'readwrite');
-      transaction.oncomplete = resolve;
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () => reject(transaction.error);
-      transaction.objectStore('projects').put(snapshot, 'current');
-    });
-  }).catch(() => status('Local project saving is unavailable. Keep this tab open until you export.'));
+    projectRevision = await saveProject(projectId,snapshot,projectRevision);
+  }).catch(error => status(error.message || 'Local project saving is unavailable. Keep this tab open until you export.'));
 }
+
 let soundtrack;
 function updateOutputDetails() {
   const [width,height] = renderDimensions(byId('ratio').value,byId('resolution').value);
-  byId('output-size').textContent = width + ' × ' + height + ' px';
+  const duration = durationOfCut();
+  const bitrate = videoBitrate(byId('resolution').value,byId('video-quality').value,byId('ratio').value);
+  const estimatedMB = duration*(bitrate+128000)/8e6;
+  byId('output-size').textContent = width + ' × ' + height + ' px' +
+    (duration ? ' · about ' + estimatedMB.toFixed(1) + ' MB' : '');
   byId('clip-level').textContent = byId('clip-volume').value + '%';
   byId('music-level').textContent = byId('music-volume').value + '%';
   byId('music-track').hidden = !soundtrack;
@@ -66,6 +71,7 @@ function updateOutputDetails() {
 }
 function controls() {
   byId('cut').disabled = busy || !media.length;
+  byId('media-search').disabled = busy || !media.length;
   byId('scrub').disabled = busy || !shots.length;
   byId('undo').disabled = busy || !undoStack.length;
   byId('redo').disabled = busy || !redoStack.length;
@@ -84,7 +90,11 @@ function controls() {
   byId('split').disabled = busy || !selection || selection.offset < .15 || selection.shot.length - selection.offset < .15;
   byId('play').disabled = busy || !shots.length;
   byId('export').disabled = busy || !shots.length;
-  for (const element of document.querySelectorAll('#library button, #timeline button, #timeline input, #caption-list button, #caption-list input, #caption-list textarea, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
+  const usableMusic = soundtrack && Number(byId('music-volume').value) > 0;
+  const usableClipAudio = Number(byId('clip-volume').value) > 0 &&
+    shots.some(shot => media.some(item => item.id === shot.id && !item.isPhoto));
+  byId('export-audio').disabled = busy || !shots.length || !(usableMusic || usableClipAudio);
+  for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
 }
 function setBusy(value) {
   busy = value;
@@ -131,6 +141,18 @@ const sampler = document.createElement('canvas');
 sampler.width = 48;
 sampler.height = 27;
 const samples = sampler.getContext('2d', {willReadFrequently:true});
+const thumbnailCanvas = document.createElement('canvas');
+thumbnailCanvas.width = 144;
+thumbnailCanvas.height = 81;
+const thumbnailContext = thumbnailCanvas.getContext('2d');
+function makeThumbnail(visual,width,height) {
+  const scale = Math.max(144/width,81/height);
+  const w = width*scale;
+  const h = height*scale;
+  thumbnailContext.clearRect(0,0,144,81);
+  thumbnailContext.drawImage(visual,(144-w)/2,(81-h)/2,w,h);
+  return thumbnailCanvas.toDataURL('image/webp',.72);
+}
 function sampleFrame(visual) {
   samples.drawImage(visual, 0, 0, 48, 27);
   const pixels = samples.getImageData(0, 0, 48, 27).data;
@@ -174,6 +196,9 @@ async function analyze(file) {
     let score = previous.score;
     let highlight = 0;
     let scene;
+    const width = visual.videoWidth || visual.naturalWidth;
+    const height = visual.videoHeight || visual.naturalHeight;
+    let thumbnail;
     if (!isPhoto) {
       const boundaries = [0];
       const count = Math.min(10,Math.max(3,Math.ceil(duration / 2)));
@@ -191,16 +216,34 @@ async function analyze(file) {
       const nextBoundary = boundaries.findIndex(time => time > highlight);
       scene = nextBoundary < 0 ? [boundaries.at(-1),duration] :
         [boundaries[nextBoundary - 1],boundaries[nextBoundary]];
+      await seek(visual,highlight);
+      thumbnail = makeThumbnail(visual,width,height);
       visual.removeAttribute('src');
       visual.load();
+    } else {
+      thumbnail = makeThumbnail(visual,width,height);
     }
-    media.push({id:crypto.randomUUID(),file,url,isPhoto,duration,score,highlight,scene});
+    media.push({id:crypto.randomUUID(),file,url,isPhoto,duration,score,highlight,scene,width,height,thumbnail,pinned:false});
   } catch (error) {
     URL.revokeObjectURL(url);
     throw error;
   }
 }
 const signature = file => [file.name,file.size,file.lastModified].join('|');
+const mediaSearch = byId('media-search');
+function mediaThumbnail(item) {
+  if (!item.thumbnail && !item.isPhoto) return undefined;
+  const image = document.createElement('img');
+  image.alt = '';
+  image.loading = 'lazy';
+  image.className = 'asset-thumbnail';
+  image.src = item.thumbnail || item.url;
+  return image;
+}
+function fileSize(bytes) {
+  return bytes < 1024*1024 ? Math.max(1,Math.round(bytes/1024)) + ' KB' :
+    (bytes/1024/1024).toFixed(1) + ' MB';
+}
 async function importFiles(files) {
   if (busy || !files.length) return;
   setBusy(true);
@@ -280,6 +323,18 @@ function restoreCut(source,destination) {
   playhead = previous.playhead;
   update();
 }
+function moveShot(index,offset) {
+  const next = index+offset;
+  if (next < 0 || next >= shots.length) return;
+  rememberCut();
+  [shots[next],shots[index]] = [shots[index],shots[next]];
+  update();
+}
+function removeShot(index) {
+  rememberCut();
+  shots.splice(index,1);
+  update();
+}
 function splitAtPlayhead() {
   const selected = shotAt(playhead);
   if (!selected || selected.offset < .15 || selected.shot.length - selected.offset < .15) return;
@@ -302,19 +357,37 @@ function render() {
   const timeline = byId('timeline');
   library.replaceChildren();
   timeline.replaceChildren();
+  const query = mediaSearch.value.trim().toLowerCase();
   for (const item of media) {
+    if (!item.file.name.toLowerCase().includes(query)) continue;
     const row = document.createElement('li');
-    const name = document.createElement('span');
-    name.textContent = item.file.name + (item.isPhoto ? '' : ' · ' + item.duration.toFixed(1) + 's');
+    const info = document.createElement('div');
+    info.className = 'asset-info';
+    const name = document.createElement('strong');
+    name.textContent = item.file.name;
+    const details = document.createElement('small');
+    details.textContent = [item.isPhoto ? 'Photo' : item.duration.toFixed(1) + ' s',
+      item.width && item.height ? item.width + ' × ' + item.height : null,fileSize(item.file.size)]
+      .filter(Boolean).join(' · ');
+    const thumbnail = mediaThumbnail(item);
+    if (thumbnail) row.append(thumbnail);
+    info.append(name,details);
     const actions = document.createElement('div');
     actions.className = 'media-actions';
-    actions.append(button('+','Add ' + item.file.name + ' to timeline',() => {
+    const pin = button(item.pinned ? '★' : '☆','Keep ' + item.file.name + ' in rough cuts',() => {
+      item.pinned = !item.pinned;
+      pin.textContent = item.pinned ? '★' : '☆';
+      pin.setAttribute('aria-pressed',String(item.pinned));
+      save();
+    });
+    pin.setAttribute('aria-pressed',String(Boolean(item.pinned)));
+    actions.append(pin,button('+','Add ' + item.file.name + ' to timeline',() => {
       rememberCut();
       playhead = durationOfCut();
       shots.push(draftShot(item,presets[byId('style').value].seconds));
       update();
       status('Added ' + item.file.name + ' to the timeline.');
-    }), button('×', 'Remove ' + item.file.name, () => {
+    }),button('×','Remove ' + item.file.name,() => {
       URL.revokeObjectURL(item.url);
       media = media.filter(asset => asset !== item);
       shots = shots.filter(shot => shot.id !== item.id);
@@ -322,7 +395,7 @@ function render() {
       redoStack.length = 0;
       update();
     }));
-    row.append(name,actions);
+    row.append(info,actions);
     library.append(row);
   }
   for (const [index, shot] of shots.entries()) {
@@ -339,13 +412,9 @@ function render() {
     for (const [offset, symbol] of [[-1,'↑'],[1,'↓']]) {
       const next = index + offset;
       if (next < 0 || next >= shots.length) continue;
-      heading.append(button(symbol, 'Move ' + item.file.name + (offset < 0 ? ' earlier' : ' later'), () => {
-        rememberCut();
-        [shots[next],shots[index]] = [shots[index],shots[next]];
-        update();
-      }));
+      heading.append(button(symbol,'Move ' + item.file.name + (offset < 0 ? ' earlier' : ' later'),() => moveShot(index,offset)));
     }
-    heading.append(button('×', 'Remove shot ' + (index + 1), () => { rememberCut(); shots.splice(index,1); update(); }));
+    heading.append(button('×','Remove shot ' + (index+1),() => removeShot(index)));
     const inputs = document.createElement('div');
     inputs.className = 'shot-controls';
     for (const [label, key] of [['Start (s)','start'],['Length (s)','length'],['On-screen text','caption']]) {
@@ -376,7 +445,31 @@ function render() {
       wrapper.append(input);
       inputs.append(wrapper);
     }
-    row.append(heading,inputs);
+    const transforms = document.createElement('div');
+    transforms.className = 'shot-transforms';
+    const framing = document.createElement('label');
+    framing.textContent = 'Framing';
+    const fit = document.createElement('select');
+    for (const [value,label] of [['contain','Fit'],['cover','Fill frame']]) fit.add(new Option(label,value));
+    fit.value = shot.fit ?? 'contain';
+    fit.addEventListener('change',() => {
+      rememberCut();
+      shot.fit = fit.value;
+      update();
+    });
+    framing.append(fit);
+    const flip = button('Flip','Flip shot ' + (index+1) + ' horizontally',() => {
+      rememberCut();
+      shot.flip = !shot.flip;
+      update();
+    });
+    flip.setAttribute('aria-pressed',String(Boolean(shot.flip)));
+    transforms.append(framing,button('Rotate','Rotate shot ' + (index+1) + ' clockwise',() => {
+      rememberCut();
+      shot.rotation = ((shot.rotation ?? 0)+90)%360;
+      update();
+    }),flip);
+    row.append(heading,inputs,transforms);
     timeline.append(row);
   }
   if (!shots.length) {
@@ -384,7 +477,41 @@ function render() {
     byId('empty').hidden = false;
     context.clearRect(0,0,screen.width,screen.height);
   }
+  renderStoryboard();
   refreshPlayhead();
+  updateOutputDetails();
+}
+function renderStoryboard() {
+  const panel = byId('storyboard');
+  panel.hidden = !shots.length;
+  const board = byId('storyboard-scenes');
+  board.replaceChildren();
+  let at = 0;
+  for (const [index,shot] of shots.entries()) {
+    const item = media.find(asset => asset.id === shot.id);
+    const start = at;
+    at += shot.length;
+    const scene = document.createElement('li');
+    const thumbnail = mediaThumbnail(item);
+    if (thumbnail) scene.append(thumbnail);
+    const info = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = index === 0 ? 'Opening shot' : index === shots.length-1 ? 'Closing shot' : 'Shot ' + (index+1);
+    const name = document.createElement('span');
+    name.className = 'hint';
+    name.textContent = item.file.name;
+    const time = document.createElement('small');
+    time.textContent = start.toFixed(2) + '–' + at.toFixed(2) + ' s';
+    info.append(title,name,time);
+    const actions = document.createElement('div');
+    actions.className = 'storyboard-actions';
+    actions.append(button('▷','Preview storyboard shot ' + (index+1),() => setPlayhead(start+shot.length/2)));
+    if (index > 0) actions.append(button('↑','Move storyboard shot ' + (index+1) + ' earlier',() => moveShot(index,-1)));
+    if (index < shots.length-1) actions.append(button('↓','Move storyboard shot ' + (index+1) + ' later',() => moveShot(index,1)));
+    actions.append(button('×','Remove storyboard shot ' + (index+1),() => removeShot(index)));
+    scene.append(info,actions);
+    board.append(scene);
+  }
 }
 function draftShot(item,length) {
   const [sceneStart,sceneEnd] = item.scene ?? [0,item.duration];
@@ -401,7 +528,7 @@ function makeCut() {
   if (/brightest|best|highlights/.test(prompt)) {
     const count = Math.max(1, Math.ceil(sequence.length * .7));
     const best = new Set([...sequence].sort((a,b) => b.score - a.score).slice(0,count));
-    sequence = sequence.filter(item => best.has(item));
+    sequence = sequence.filter(item => item.pinned || best.has(item));
   }
   if (/photos? (go )?last/.test(prompt)) sequence.sort((a,b) => Number(a.isPhoto) - Number(b.isPhoto));
   if (/photos? (go )?first/.test(prompt)) sequence.sort((a,b) => Number(b.isPhoto) - Number(a.isPhoto));
@@ -596,18 +723,27 @@ function drawSubtitles(text,width,height) {
   lines.forEach((line,index) => context.fillText(line,width/2,top+size+index*lineHeight,max));
 }
 
-function paint(visual, caption, brightness, preset, time) {
+function paint(visual,shot,brightness,preset,time) {
+  const {caption,fit,flip,rotation = 0} = shot;
   const {width,height} = screen;
   const sourceWidth = visual.videoWidth || visual.naturalWidth;
   const sourceHeight = visual.videoHeight || visual.naturalHeight;
-  const scale = Math.min(width / sourceWidth, height / sourceHeight);
+  const swap = rotation % 180 !== 0;
+  const factorX = width/(swap ? sourceHeight : sourceWidth);
+  const factorY = height/(swap ? sourceWidth : sourceHeight);
+  const scale = fit === 'cover' ? Math.max(factorX,factorY) : Math.min(factorX,factorY);
   const w = sourceWidth * scale;
   const h = sourceHeight * scale;
   context.fillStyle = '#181423';
   context.fillRect(0,0,width,height);
   context.filter = preset.filter;
   context.globalAlpha = brightness;
-  context.drawImage(visual,(width-w)/2,(height-h)/2,w,h);
+  context.save();
+  context.translate(width/2,height/2);
+  context.rotate(rotation*Math.PI/180);
+  if (flip) context.scale(-1,1);
+  context.drawImage(visual,-w/2,-h/2,w,h);
+  context.restore();
   context.filter = 'none';
   const subtitle = showSubtitles ? subtitlesAt(captions,time) : '';
   if (caption) {
@@ -658,7 +794,7 @@ async function drawStill() {
           screen.width = width;
           screen.height = height;
         }
-        paint(previewVisual,shot.caption,1,presets[byId('style').value],playhead);
+        paint(previewVisual,shot,1,presets[byId('style').value],playhead);
         byId('empty').hidden = true;
       } catch (error) {
         releasePreview();
@@ -755,11 +891,11 @@ async function playSequence(record) {
       }
     }
     if (cancelled) throw new Error('Playback stopped.');
-    paint(visuals[0], shots[0].caption, fades ? 0 : 1, preset, 0);
+    paint(visuals[0], shots[0], fades ? 0 : 1, preset, 0);
     if (record) {
       stream = screen.captureStream(fps);
       for (const track of mix?.stream.getAudioTracks() || []) stream.addTrack(track);
-      const videoBitsPerSecond = {480:2500000,720:4500000,1080:8000000}[resolution];
+      const videoBitsPerSecond = videoBitrate(resolution,byId('video-quality').value,ratio);
       recorder = new MediaRecorder(stream,{mimeType:selectedMime,videoBitsPerSecond});
       const chunks = [];
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
@@ -785,7 +921,7 @@ async function playSequence(record) {
           const timeInCut = shotStart + elapsed;
           if (musicGain && musicFade) musicGain.gain.setTargetAtTime(musicLevel(musicVolume,timeInCut,cutDuration,true),audio.currentTime,.025);
           const opacity = fades ? fadeThroughBlack(elapsed,shot.length) : 1;
-          paint(visual,shot.caption,opacity,preset,timeInCut);
+          paint(visual,shot,opacity,preset,timeInCut);
           requestAnimationFrame(draw);
         };
         requestAnimationFrame(draw);
@@ -829,6 +965,33 @@ async function playSequence(record) {
   }
 }
 
+async function downloadAudio() {
+  if (busy || byId('export-audio').disabled) return;
+  setBusy(true);
+  byId('download').hidden = true;
+  status('Preparing your audio mix...');
+  try {
+    const {file,skipped} = await renderAudioMix(shots,media,soundtrack,{
+      clip:Number(byId('clip-volume').value)/100,
+      music:Number(byId('music-volume').value)/100,
+      fade:byId('music-fade').checked
+    });
+    if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+    downloadUrl = URL.createObjectURL(file);
+    const link = byId('download');
+    const title = byId('title').value.trim().replace(/[^\p{L}\p{N}_ -]/gu,'');
+    link.href = downloadUrl;
+    link.download = (title || 'clipmochi') + '.wav';
+    link.hidden = false;
+    link.click();
+    status(skipped ? 'WAV ready. Audio could not be decoded from ' + skipped + ' shot(s).' : 'Audio ready · WAV');
+  } catch (error) {
+    status(error.message || 'Could not export the audio.');
+  } finally {
+    setBusy(false);
+  }
+}
+
 byId('media').tabIndex = 0;
 byId('media').addEventListener('change', event => {
   void importFiles([...event.target.files]);
@@ -845,29 +1008,49 @@ byId('music').addEventListener('change',event => {
   soundtrack = event.target.files[0];
   event.target.value = '';
   updateOutputDetails();
+  controls();
   save();
 });
 byId('remove-music').addEventListener('click',() => {
   soundtrack = undefined;
   updateOutputDetails();
+  controls();
   save();
   byId('music').focus();
 });
 for (const id of outputFields) {
-  byId(id).addEventListener('input',updateOutputDetails);
+  byId(id).addEventListener('input',() => { updateOutputDetails(); controls(); });
   byId(id).addEventListener('change',save);
 }
 byId('music-fade').addEventListener('change',save);
 for (const option of byId('video-format').options) {
   if (option.value !== 'auto') option.disabled = !formats.has(option.value);
 }
+mediaSearch.addEventListener('input',render);
+byId('project-list-link').addEventListener('click',async event => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (textSaveTimer !== undefined) save();
+  await persistence;
+  location.href = byId('project-list-link').href;
+});
 byId('cut').addEventListener('click', makeCut);
 byId('scrub').addEventListener('input',event => setPlayhead(Number(event.target.value)));
 byId('split').addEventListener('click',splitAtPlayhead);
 byId('undo').addEventListener('click',() => restoreCut(undoStack,redoStack));
 byId('redo').addEventListener('click',() => restoreCut(redoStack,undoStack));
 byId('play').addEventListener('click', () => cancelPlayback ? cancelPlayback() : void playSequence(false));
-byId('export').addEventListener('click', () => void playSequence(true));
+byId('export').addEventListener('click',() => void playSequence(true));
+byId('export-audio').addEventListener('click',() => void downloadAudio());
+for (const id of ['title','prompt']) {
+  byId(id).addEventListener('input',() => {
+    clearTimeout(textSaveTimer);
+    textSaveTimer = setTimeout(save,250);
+  });
+}
+addEventListener('pagehide',() => {
+  if (textSaveTimer !== undefined) save();
+});
 for (const id of fields) byId(id).addEventListener('change', () => {
   if (id === 'ratio') updateOutputDetails();
   save();
@@ -893,13 +1076,9 @@ byId('save-srt').addEventListener('click',() => downloadSubtitles('srt'));
 byId('save-vtt').addEventListener('click',() => downloadSubtitles('vtt'));
 setBusy(true);
 try {
-  const db = await database;
-  const saved = await new Promise((resolve,reject) => {
-    const result = db.transaction('projects').objectStore('projects').get('current');
-    result.onsuccess = () => resolve(result.result);
-    result.onerror = () => reject(result.error);
-  });
+  const saved = await readProject(projectId);
   if (saved) {
+    projectRevision = saved.revision ?? 0;
     media = saved.media.map(item => ({...item, url:URL.createObjectURL(item.file), isPhoto:item.file.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(item.file.name)}));
     shots = saved.shots;
     captions = saved.captions ?? [];
@@ -915,10 +1094,11 @@ try {
     }
     byId('music-fade').checked = saved.musicFade ?? false;
     fields.forEach((id,index) => { byId(id).value = saved.values[index]; });
-    status(soundtrack ? 'Project restored · Music: ' + soundtrack.name : 'Project restored from this browser.');
+    status(saved.archived ? 'Restore this archived project from My projects before saving changes.' :
+      soundtrack ? 'Project restored · Music: ' + soundtrack.name : 'Project restored from this browser.');
   }
-} catch {
-  status('Local project saving is unavailable. You can still edit and export.');
+} catch (error) {
+  status(error.message || 'Local project saving is unavailable. You can still edit and export.');
 } finally {
   const locationURL = new URL(location.href);
   const style = locationURL.searchParams.get('style');

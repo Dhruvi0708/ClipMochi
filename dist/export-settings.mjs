@@ -1,20 +1,22 @@
-export const previewFrames = {
-  wide:[960,540],
-  tall:[540,960],
-  square:[720,720]
+const ratios = {
+  wide:[16,9], tall:[9,16], square:[1,1],
+  portrait:[4,5], classic:[4,3], cinema:[21,9]
 };
 
-const sizes = {
-  480:[854,480],
-  720:[1280,720],
-  1080:[1920,1080]
-};
+export const previewFrames = Object.fromEntries(Object.keys(ratios).map(name => [name,renderDimensions(name,name === 'square' ? 720 : 540)]));
 
 export function renderDimensions(ratio,resolution) {
-  const [width,height] = sizes[resolution] ?? sizes[720];
-  if (ratio === 'tall') return [height,width];
-  if (ratio === 'square') return [height,height];
-  return [width,height];
+  const [w,h] = ratios[ratio] ?? ratios.wide;
+  const short = [480,540,720,1080].includes(Number(resolution)) ? Number(resolution) : 720;
+  const even = value => Math.round(value/2)*2;
+  const scale = short/Math.min(w,h);
+  return [even(w*scale),even(h*scale)];
+}
+
+export function videoBitrate(resolution,quality,ratio) {
+  const [width,height] = renderDimensions(ratio,resolution);
+  const density = {compact:2.8,balanced:4.7,detail:7.2}[quality] ?? 4.7;
+  return Math.max(980000,Math.round(width*height*density/1000)*1000);
 }
 
 export function supportedFormats(recorder) {
