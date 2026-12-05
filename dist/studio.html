@@ -52,6 +52,13 @@
 <section class="caption-panel" aria-labelledby="caption-title">
   <h3 id="caption-title">Subtitles</h3>
   <p class="hint">Set subtitle times in seconds from the start of the film.</p>
+  <div class="speech-controls">
+    <div><label for="caption-language">Spoken language</label><select id="caption-language"><option value="auto">Detect automatically</option><option value="english">English</option><option value="hindi">Hindi</option></select></div>
+    <button class="button primary" id="auto-captions" type="button" disabled>Generate captions</button>
+    <button class="button secondary" id="cancel-captions" type="button" hidden>Cancel</button>
+  </div>
+  <p class="hint">The first run downloads a speech model. Your clip audio stays in this browser.</p>
+  <p id="speech-status" class="hint" role="status"></p>
   <div class="caption-actions">
     <button class="button secondary" id="add-caption" type="button" disabled>Add at playhead</button>
     <button class="button secondary" id="import-captions" type="button">Import SRT</button>

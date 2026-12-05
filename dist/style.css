@@ -32,3 +32,8 @@
 .mix-check input{accent-color:var(--purple)}
 .music-track{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px}
 .music-track span{overflow-wrap:anywhere}
+.speech-controls{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:12px 0 7px}
+.speech-controls label{display:block;font-size:14px;font-weight:700;margin-bottom:3px}
+.speech-controls>div{flex:1;min-width:150px}
+.speech-controls button{min-height:42px;padding:8px 12px;font-size:14px}
+#speech-status:not(:empty){margin-top:8px;padding:8px 10px;background:#f0e7ff;border-radius:8px}

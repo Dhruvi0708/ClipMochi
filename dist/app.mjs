@@ -1,5 +1,6 @@
 import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,musicLevel} from './export-settings.mjs';
 import {readSrt,subtitleFile,subtitlesAt} from './subtitles.mjs';
+import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
 
 const byId = id => document.getElementById(id);
 const screen = byId('screen');
@@ -13,6 +14,7 @@ const formats = supportedFormats(window.MediaRecorder);
 let media = [];
 let shots = [];
 let captions = [];
+let transcription;
 let showSubtitles = true;
 const undoStack = [];
 const redoStack = [];
@@ -39,7 +41,8 @@ function save() {
     shots: shots.map(shot => ({...shot})), values: fields.map(id => byId(id).value),
     music: soundtrack, captions:captions.map(cue => ({...cue})), showSubtitles,
     output:Object.fromEntries(outputFields.map(id => [id,byId(id).value])),
-    musicFade:byId('music-fade').checked
+    musicFade:byId('music-fade').checked,
+    captionLanguage:byId('caption-language').value
   };
   persistence = persistence.then(async () => {
     const db = await database;
@@ -72,6 +75,10 @@ function controls() {
   byId('save-srt').disabled = busy || !hasSubtitles;
   byId('save-vtt').disabled = busy || !hasSubtitles;
   byId('import-captions').disabled = busy;
+  byId('caption-language').disabled = busy;
+  byId('auto-captions').disabled = busy || !shots.some(shot => media.some(item => item.id === shot.id && !item.isPhoto));
+  byId('cancel-captions').hidden = !transcription;
+  byId('cancel-captions').disabled = transcription?.signal.aborted ?? false;
   byId('burn-captions').disabled = busy;
   const selection = shotAt(playhead);
   byId('split').disabled = busy || !selection || selection.offset < .15 || selection.shot.length - selection.offset < .15;
@@ -429,6 +436,7 @@ function renderSubtitles() {
         input.rows = 2;
         input.addEventListener('input',() => {
           cue.text = input.value;
+          cue.generated = false;
           requestFrame();
           controls();
         });
@@ -450,6 +458,7 @@ function renderSubtitles() {
             return;
           }
           cue[key] = value;
+          cue.generated = false;
           updateSubtitles();
         });
       }
@@ -485,6 +494,42 @@ async function importSubtitles(file) {
   } catch {
     status('Could not read the subtitle file.');
   } finally {
+    setBusy(false);
+    requestFrame();
+  }
+}
+
+async function generateCaptions() {
+  if (busy) return;
+  const progress = message => { byId('speech-status').textContent = message; };
+  transcription = new AbortController();
+  const {signal} = transcription;
+  const language = byId('caption-language').value;
+  setBusy(true);
+  try {
+    const {audio,duration,skipped} = await collectSpeech(shots,media,signal,progress);
+    signal.throwIfAborted();
+    if (!audio) {
+      progress('No readable clip audio was found. Try a video with speech.');
+      return;
+    }
+    const chunks = await recognizeSpeech(audio,language,signal,progress);
+    signal.throwIfAborted();
+    const generated = timedCues(chunks,duration);
+    if (!generated.length) {
+      progress('No speech was recognized. Try choosing a language or review the clip audio.');
+      return;
+    }
+    captions = [...captions.filter(cue => !cue.generated),...generated].sort((a,b) => a.start-b.start);
+    renderSubtitles();
+    save();
+    progress('Added ' + generated.length + (generated.length === 1 ? ' subtitle.' : ' subtitles.') +
+      (skipped ? ' Audio could not be read from ' + skipped + (skipped === 1 ? ' shot.' : ' shots.') : '') +
+      ' Review the text and timing before exporting.');
+  } catch (error) {
+    progress(signal.aborted ? 'Caption generation cancelled.' : error.message || 'Caption generation failed. Try again.');
+  } finally {
+    transcription = undefined;
     setBusy(false);
     requestFrame();
   }
@@ -829,6 +874,12 @@ for (const id of fields) byId(id).addEventListener('change', () => {
   if (id === 'style' || id === 'ratio') requestFrame();
 });
 byId('add-caption').addEventListener('click',addSubtitle);
+byId('auto-captions').addEventListener('click',() => void generateCaptions());
+byId('caption-language').addEventListener('change',save);
+byId('cancel-captions').addEventListener('click',() => {
+  transcription?.abort();
+  controls();
+});
 byId('import-captions').addEventListener('click',() => byId('caption-file').click());
 byId('caption-file').addEventListener('change',event => {
   void importSubtitles(event.target.files[0]);
@@ -853,6 +904,7 @@ try {
     shots = saved.shots;
     captions = saved.captions ?? [];
     showSubtitles = saved.showSubtitles ?? true;
+    byId('caption-language').value = saved.captionLanguage ?? 'auto';
     soundtrack = saved.music;
     for (const id of outputFields) {
       const control = byId(id);
