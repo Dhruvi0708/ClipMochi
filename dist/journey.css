@@ -52,8 +52,8 @@ header{z-index:3}
   width:112px;
   aspect-ratio:1;
   border-radius:50%;
-  border:2.5px solid #266b8dda;
-  box-shadow:0 0 0 1px #efffffba;
+  border:2.5px solid var(--purple);
+  box-shadow:0 0 0 1px var(--lavender);
   opacity:0;
   animation:water-expand 840ms cubic-bezier(.14,.57,.37,1) both
 }
@@ -63,8 +63,8 @@ header{z-index:3}
   width:100%;
   animation-duration:690ms
 }
-.pointer-ripple::before{animation-delay:64ms;border-color:#614b9ecf}
-.pointer-ripple::after{animation-delay:133ms;border-color:#347f82bb}
+.pointer-ripple::before{animation-delay:64ms;border-color:#7954c5}
+.pointer-ripple::after{animation-delay:133ms;border-color:#a887df}
 @keyframes water-expand{
   0%{transform:translate(-50%,-50%) scale(.12);opacity:.85}
   62%{opacity:.63}
