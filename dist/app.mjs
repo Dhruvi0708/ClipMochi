@@ -9,6 +9,12 @@ const presets = {
 const frames = { wide: [960,540], tall: [540,960], square: [720,720] };
 let media = [];
 let shots = [];
+const undoStack = [];
+const redoStack = [];
+let playhead = 0;
+let previewRequest = 0;
+let paintedRequest = 0;
+let scrubbing = false;
 let busy = false;
 let downloadUrl;
 let persistence = Promise.resolve();
@@ -23,7 +29,7 @@ const database = new Promise((resolve, reject) => {
 });
 function save() {
   const snapshot = {
-    media: media.map(({id,file,duration,score,highlight}) => ({id,file,duration,score,highlight})),
+    media: media.map(({id,file,duration,score,highlight,scene}) => ({id,file,duration,score,highlight,scene})),
     shots: shots.map(shot => ({...shot})), values: fields.map(id => byId(id).value),
     music: soundtrack
   };
@@ -45,6 +51,11 @@ function activeStyle() {
 }
 function controls() {
   byId('cut').disabled = busy || !media.length;
+  byId('scrub').disabled = busy || !shots.length;
+  byId('undo').disabled = busy || !undoStack.length;
+  byId('redo').disabled = busy || !redoStack.length;
+  const selection = shotAt(playhead);
+  byId('split').disabled = busy || !selection || selection.offset < .15 || selection.shot.length - selection.offset < .15;
   for (const id of ['play','export']) byId(id).disabled = busy || !shots.length;
   for (const element of document.querySelectorAll('#library button, #timeline button, #timeline input, .setup input, .setup select, .setup textarea, [data-style]')) element.disabled = busy;
 }
@@ -93,37 +104,70 @@ const sampler = document.createElement('canvas');
 sampler.width = 48;
 sampler.height = 27;
 const samples = sampler.getContext('2d', {willReadFrequently:true});
-function visualScore(visual) {
+function sampleFrame(visual) {
   samples.drawImage(visual, 0, 0, 48, 27);
   const pixels = samples.getImageData(0, 0, 48, 27).data;
   let brightness = 0;
   let detail = 0;
+  const tones = [];
   for (let offset = 0; offset < pixels.length; offset += 4) {
-    brightness += (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
+    const tone = (pixels[offset] + pixels[offset + 1] + pixels[offset + 2]) / 3;
+    brightness += tone;
+    tones.push(tone);
     if (offset % 192) detail += Math.abs(pixels[offset + 1] - pixels[offset - 3]);
   }
-  return 1 - Math.abs(brightness / (48 * 27) - 130) / 130 + Math.min(1, detail / (48 * 27 * 30));
+  return {
+    score: 1 - Math.abs(brightness / tones.length - 130) / 130 + Math.min(1,detail / (tones.length * 30)),
+    tones
+  };
+}
+function changedScene(previous,current) {
+  let difference = 0;
+  for (let index = 0; index < current.tones.length; index++) {
+    difference += Math.abs(current.tones[index]-previous.tones[index]);
+  }
+  return difference / current.tones.length > 49;
 }
 async function analyze(file) {
   const isPhoto = file.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(file.name);
   const url = URL.createObjectURL(file);
   try {
     const visual = await openVisual(url, isPhoto);
-    if (!isPhoto && (!Number.isFinite(visual.duration) || visual.duration <= 0)) throw new Error('Invalid video duration.');
-    let score = visualScore(visual);
+    let duration = isPhoto ? 15 : visual.duration;
+    if (!isPhoto && !Number.isFinite(duration)) {
+      // Browser-recorded files can omit a duration until the decoder seeks to the end.
+      const endProbe = 86400;
+      await seek(visual,endProbe);
+      duration = Number.isFinite(visual.duration) ? visual.duration : visual.currentTime;
+      if (duration >= endProbe) throw new Error('The video duration is unavailable.');
+      await seek(visual,0);
+    }
+    if (!Number.isFinite(duration) || duration <= 0) throw new Error('Invalid video duration.');
+    let previous = sampleFrame(visual);
+    let score = previous.score;
     let highlight = 0;
+    let scene;
     if (!isPhoto) {
-      for (const fraction of [.25,.5,.75]) {
-        const time = visual.duration * fraction;
-        await seek(visual, time);
-        const candidate = visualScore(visual);
-        if (candidate > score) {
-          score = candidate;
+      const boundaries = [0];
+      const count = Math.min(10,Math.max(3,Math.ceil(duration / 2)));
+      for (let index = 1; index <= count; index++) {
+        const time = duration * index / (count + 1);
+        await seek(visual,time);
+        const sample = sampleFrame(visual);
+        if (changedScene(previous,sample)) boundaries.push(duration * (index - .5) / (count + 1));
+        if (sample.score > score) {
+          score = sample.score;
           highlight = time;
         }
+        previous = sample;
       }
+      const nextBoundary = boundaries.findIndex(time => time > highlight);
+      scene = nextBoundary < 0 ? [boundaries.at(-1),duration] :
+        [boundaries[nextBoundary - 1],boundaries[nextBoundary]];
+      visual.removeAttribute('src');
+      visual.load();
     }
-    media.push({id: crypto.randomUUID(), file, url, isPhoto, duration: isPhoto ? 15 : visual.duration, score, highlight});
+    media.push({id:crypto.randomUUID(),file,url,isPhoto,duration,score,highlight,scene});
   } catch (error) {
     URL.revokeObjectURL(url);
     throw error;
@@ -145,8 +189,8 @@ async function importFiles(files) {
         await analyze(file);
         existing.add(key);
         added++;
-      } catch {
-        failed.push(file.name);
+      } catch (error) {
+        failed.push(file.name + ' (' + (error.message || 'could not decode') + ')');
       }
     }
     status(failed.length ? 'Could not open ' + failed.join(', ') + '.' : added ? 'Media ready. Make a rough cut when you’re ready.' : 'These files are already in the project.');
@@ -166,9 +210,65 @@ function button(symbol, label, handler) {
   element.addEventListener('click', handler);
   return element;
 }
+function durationOfCut() {
+  return shots.reduce((time,shot) => time + shot.length,0);
+}
+function shotAt(time) {
+  let start = 0;
+  for (const [index,shot] of shots.entries()) {
+    const end = start + shot.length;
+    if (time < end || index === shots.length - 1) {
+      return {shot,index,start,offset:Math.min(shot.length,Math.max(0,time-start))};
+    }
+    start = end;
+  }
+}
+function refreshPlayhead() {
+  const duration = durationOfCut();
+  playhead = Math.min(playhead,duration);
+  byId('scrub').max = String(duration);
+  byId('scrub').value = String(playhead);
+  byId('scrub-time').textContent = playhead.toFixed(2) + ' / ' + duration.toFixed(2) + ' s';
+  const index = shotAt(playhead)?.index;
+  Array.from(byId('timeline').children).forEach((row,number) => {
+    row.classList.toggle('current-shot',number === index);
+  });
+  controls();
+}
+function setPlayhead(time) {
+  playhead = time;
+  refreshPlayhead();
+  requestFrame();
+}
+function rememberCut() {
+  undoStack.push({shots:shots.map(shot => ({...shot})),playhead});
+  if (undoStack.length > 30) undoStack.shift();
+  redoStack.length = 0;
+}
+function restoreCut(source,destination) {
+  if (!source.length) return;
+  destination.push({shots,playhead});
+  const previous = source.pop();
+  shots = previous.shots;
+  playhead = previous.playhead;
+  update();
+}
+function splitAtPlayhead() {
+  const selected = shotAt(playhead);
+  if (!selected || selected.offset < .15 || selected.shot.length - selected.offset < .15) return;
+  const {shot,index,offset} = selected;
+  rememberCut();
+  const photo = media.find(item => item.id === shot.id).isPhoto;
+  shots.splice(index,1,
+    {...shot,length:offset},
+    {...shot,start:photo ? 0 : shot.start + offset,length:shot.length-offset});
+  update();
+  status('Shot split at ' + playhead.toFixed(2) + ' seconds.');
+}
 function update() {
   render();
   save();
+  requestFrame();
 }
 function render() {
   const library = byId('library');
@@ -179,12 +279,23 @@ function render() {
     const row = document.createElement('li');
     const name = document.createElement('span');
     name.textContent = item.file.name + (item.isPhoto ? '' : ' · ' + item.duration.toFixed(1) + 's');
-    row.append(name, button('×', 'Remove ' + item.file.name, () => {
+    const actions = document.createElement('div');
+    actions.className = 'media-actions';
+    actions.append(button('+','Add ' + item.file.name + ' to timeline',() => {
+      rememberCut();
+      playhead = durationOfCut();
+      shots.push(draftShot(item,presets[byId('style').value].seconds));
+      update();
+      status('Added ' + item.file.name + ' to the timeline.');
+    }), button('×', 'Remove ' + item.file.name, () => {
       URL.revokeObjectURL(item.url);
       media = media.filter(asset => asset !== item);
       shots = shots.filter(shot => shot.id !== item.id);
+      undoStack.length = 0;
+      redoStack.length = 0;
       update();
     }));
+    row.append(name,actions);
     library.append(row);
   }
   for (const [index, shot] of shots.entries()) {
@@ -194,16 +305,20 @@ function render() {
     heading.className = 'shot-head';
     const name = document.createElement('strong');
     name.textContent = item.file.name;
-    heading.append(name);
+    heading.append(name,button('▷','Preview shot ' + (index + 1),() => {
+      const start = shots.slice(0,index).reduce((total,entry) => total + entry.length,0);
+      setPlayhead(start + shot.length/2);
+    }));
     for (const [offset, symbol] of [[-1,'↑'],[1,'↓']]) {
       const next = index + offset;
       if (next < 0 || next >= shots.length) continue;
       heading.append(button(symbol, 'Move ' + item.file.name + (offset < 0 ? ' earlier' : ' later'), () => {
+        rememberCut();
         [shots[next],shots[index]] = [shots[index],shots[next]];
         update();
       }));
     }
-    heading.append(button('×', 'Remove shot ' + (index + 1), () => { shots.splice(index,1); update(); }));
+    heading.append(button('×', 'Remove shot ' + (index + 1), () => { rememberCut(); shots.splice(index,1); update(); }));
     const inputs = document.createElement('div');
     inputs.className = 'shot-controls';
     for (const [label, key] of [['Start (s)','start'],['Length (s)','length'],['On-screen text','caption']]) {
@@ -221,6 +336,7 @@ function render() {
         input.maxLength = 100;
       }
       input.addEventListener('change', () => {
+        rememberCut();
         if (key === 'caption') shot.caption = input.value;
         else if (key === 'start') {
           shot.start = Math.min(Math.max(0, Number(input.value)), Math.max(0,item.duration - .15));
@@ -237,10 +353,18 @@ function render() {
     timeline.append(row);
   }
   if (!shots.length) {
+    if (!scrubbing) releasePreview();
     byId('empty').hidden = false;
     context.clearRect(0,0,screen.width,screen.height);
   }
-  controls();
+  refreshPlayhead();
+}
+function draftShot(item,length) {
+  const [sceneStart,sceneEnd] = item.scene ?? [0,item.duration];
+  const duration = Math.min(length,item.duration,Math.max(.15,sceneEnd-sceneStart));
+  const start = item.isPhoto ? 0 : Math.max(0,Math.min(item.duration-duration,
+    Math.max(sceneStart,Math.min(item.highlight-duration/2,sceneEnd-duration))));
+  return {id:item.id,start,length:duration,caption:''};
 }
 function makeCut() {
   const prompt = byId('prompt').value.toLowerCase();
@@ -256,11 +380,9 @@ function makeCut() {
   if (/photos? (go )?first/.test(prompt)) sequence.sort((a,b) => Number(b.isPhoto) - Number(a.isPhoto));
   const target = prompt.match(/(\d+)\s*(seconds?|secs?)\b/);
   const budget = target ? Math.max(.15, Number(target[1]) / sequence.length) : Infinity;
-  shots = sequence.map(item => {
-    const duration = Math.min(length,item.duration,budget);
-    const start = item.isPhoto ? 0 : Math.max(0, Math.min(item.highlight - duration / 2, item.duration - duration));
-    return {id:item.id, start, length:duration, caption:''};
-  });
+  rememberCut();
+  playhead = 0;
+  shots = sequence.map(item => draftShot(item,Math.min(length,budget)));
   update();
   status('Rough cut ready · ' + shots.length + ' shots · ' + shots.reduce((total,shot) => total + shot.length,0).toFixed(1) + ' seconds');
 }
@@ -288,6 +410,53 @@ function paint(visual, caption, brightness, preset) {
     context.fillText(caption,width/2,height*.84+7,width*.9);
   }
   context.globalAlpha = 1;
+}
+let previewVisual;
+let previewAsset;
+function releasePreview() {
+  if (previewVisual instanceof HTMLVideoElement) {
+    previewVisual.removeAttribute('src');
+    previewVisual.load();
+  }
+  previewVisual = undefined;
+  previewAsset = undefined;
+}
+function requestFrame() {
+  previewRequest++;
+  if (!scrubbing && !busy && shots.length) void drawStill();
+}
+async function drawStill() {
+  scrubbing = true;
+  try {
+    while (!busy && shots.length && paintedRequest !== previewRequest) {
+      const revision = previewRequest;
+      paintedRequest = revision;
+      const {shot,offset} = shotAt(playhead);
+      const item = media.find(asset => asset.id === shot.id);
+      try {
+        if (previewAsset !== item) {
+          releasePreview();
+          previewVisual = await openVisual(item.url,item.isPhoto);
+          previewAsset = item;
+        }
+        if (!item.isPhoto) await seek(previewVisual,Math.min(Math.max(0,item.duration-.02),shot.start+offset));
+        if (busy || revision !== previewRequest) continue;
+        const [width,height] = frames[byId('ratio').value];
+        if (screen.width !== width || screen.height !== height) {
+          screen.width = width;
+          screen.height = height;
+        }
+        paint(previewVisual,shot.caption,1,presets[byId('style').value]);
+        byId('empty').hidden = true;
+      } catch (error) {
+        releasePreview();
+        if (revision === previewRequest && !busy) status(error.message || 'Could not preview this frame.');
+      }
+    }
+  } finally {
+    scrubbing = false;
+    if (!shots.length) releasePreview();
+  }
 }
 let cancelPlayback;
 async function playSequence(record) {
@@ -439,13 +608,22 @@ byId('music').addEventListener('change', event => {
   save();
 });
 byId('cut').addEventListener('click', makeCut);
+byId('scrub').addEventListener('input',event => setPlayhead(Number(event.target.value)));
+byId('split').addEventListener('click',splitAtPlayhead);
+byId('undo').addEventListener('click',() => restoreCut(undoStack,redoStack));
+byId('redo').addEventListener('click',() => restoreCut(redoStack,undoStack));
 byId('play').addEventListener('click', () => cancelPlayback ? cancelPlayback() : void playSequence(false));
 byId('export').addEventListener('click', () => void playSequence(true));
-for (const id of fields) byId(id).addEventListener('change', () => { activeStyle(); save(); });
+for (const id of fields) byId(id).addEventListener('change', () => {
+  activeStyle();
+  save();
+  if (id === 'style' || id === 'ratio') requestFrame();
+});
 for (const element of styleButtons) element.addEventListener('click', () => {
   byId('style').value = element.dataset.style;
   activeStyle();
   save();
+  requestFrame();
   byId('studio').scrollIntoView();
 });
 activeStyle();
@@ -470,4 +648,5 @@ try {
 } finally {
   render();
   setBusy(false);
+  requestFrame();
 }
