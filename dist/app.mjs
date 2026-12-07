@@ -1,3 +1,4 @@
+import {analyzeSoundtrack,beatsInRange,snapCuts} from './beat-sync.mjs';
 import {reviseCut,reviewCut} from './cut-review.mjs';
 import {storyCandidates,requestStory,orderStory} from './story-director.mjs';
 import {renderAudioMix} from './audio-export.mjs';
@@ -65,6 +66,7 @@ function save() {
 }
 
 let soundtrack;
+let beatAnalysis;
 function updateOutputDetails() {
   const [width,height] = renderDimensions(byId('ratio').value,byId('resolution').value);
   const duration = durationOfCut();
@@ -79,6 +81,8 @@ function updateOutputDetails() {
 }
 function controls() {
   byId('cut').disabled = busy || !media.length;
+  byId('analyze-beats').disabled = busy || !soundtrack;
+  byId('snap-beats').disabled = busy || shots.length < 2 || (beatAnalysis?.beats.length ?? 0) < 2;
   byId('run-review').disabled = busy || !shots.length;
   byId('apply-command').disabled = busy || !shots.length;
   byId('cut-command').disabled = busy || !shots.length;
@@ -498,6 +502,7 @@ function render() {
   }
   renderStoryboard();
   renderStoryNotes();
+  drawBeatWave();
   refreshPlayhead();
   updateOutputDetails();
 }
@@ -1096,9 +1101,86 @@ for (const type of ['dragover','dragleave','drop']) drop.addEventListener(type, 
   drop.classList.toggle('active', type === 'dragover' && !busy);
   if (type === 'drop') void importFiles([...event.dataTransfer.files]);
 });
+function drawBeatWave() {
+  const canvas = byId('beat-wave');
+  canvas.hidden = !beatAnalysis;
+  byId('beat-key').hidden = !beatAnalysis;
+  if (!beatAnalysis) return;
+  const context = canvas.getContext('2d');
+  const {width,height} = canvas;
+  const middle = height/2;
+  const time = durationOfCut() || beatAnalysis.duration;
+  context.clearRect(0,0,width,height);
+  context.fillStyle = '#e5d7f8';
+  const columns = 156;
+  for (let index = 0; index < columns; index++) {
+    const first = index*time/columns;
+    const last = (index+1)*time/columns;
+    let peak = 0;
+    for (let point = first; point < last; point += Math.max(beatAnalysis.step,(last-first)/20)) {
+      const sample = Math.floor((point%beatAnalysis.duration)/beatAnalysis.step);
+      peak = Math.max(peak,beatAnalysis.peaks[sample] ?? 0);
+    }
+    const radius = Math.max(1,Math.sqrt(peak)*(middle-7));
+    const x = index*width/columns;
+    context.fillRect(x,middle-radius,Math.max(1,width/columns-1),radius*2);
+  }
+  context.fillStyle = '#7554b7';
+  const loops = Math.floor(time/beatAnalysis.duration);
+  const remainder = time-loops*beatAnalysis.duration;
+  const beatCount = loops*beatAnalysis.beats.length + beatAnalysis.beats.filter(beat => beat <= remainder).length;
+  if (beatCount <= columns*2) {
+    for (const beat of beatsInRange(beatAnalysis,0,time)) context.fillRect(beat/time*width,5,2,height-10);
+  }
+  context.fillStyle = '#ba5680';
+  let at = 0;
+  for (const shot of shots.slice(0,-1)) {
+    at += shot.length;
+    context.fillRect(at/time*width-1,10,3,height-20);
+  }
+  canvas.setAttribute('aria-label','Music waveform for '+time.toFixed(1)+' seconds with '+beatCount+' detected beats');
+}
+
+function clearBeatAnalysis() {
+  beatAnalysis = undefined;
+  byId('beat-status').textContent = '';
+  drawBeatWave();
+}
+
+byId('analyze-beats').addEventListener('click',async () => {
+  if (busy || !soundtrack) return;
+  setBusy(true);
+  byId('beat-status').textContent = 'Listening for rhythmic peaks…';
+  try {
+    beatAnalysis = await analyzeSoundtrack(soundtrack);
+    const count = beatAnalysis.beats.length;
+    drawBeatWave();
+    byId('beat-status').textContent = count >= 2 ? 'Detected '+count+' beat candidates in the music.' :
+      'Too few clear beats to sync cuts. Try a track with a stronger rhythm.';
+  } catch {
+    clearBeatAnalysis();
+    byId('beat-status').textContent = 'This music file could not be analyzed in your browser.';
+  } finally {
+    setBusy(false);
+  }
+});
+byId('snap-beats').addEventListener('click',() => {
+  if (busy || !beatAnalysis) return;
+  const {shots:aligned,moved} = snapCuts(shots,new Map(media.map(item => [item.id,item])),beatAnalysis);
+  if (!moved) {
+    byId('beat-status').textContent = 'No cuts can move to a nearby beat within the current trims.';
+    return;
+  }
+  rememberCut();
+  shots = aligned;
+  update();
+  byId('beat-status').textContent = 'Snapped '+moved+' '+(moved === 1 ? 'cut' : 'cuts')+' to nearby beats. Film length is unchanged.';
+});
+
 byId('music').addEventListener('change',event => {
   if (!event.target.files[0]) return;
   soundtrack = event.target.files[0];
+  clearBeatAnalysis();
   event.target.value = '';
   updateOutputDetails();
   controls();
@@ -1106,6 +1188,7 @@ byId('music').addEventListener('change',event => {
 });
 byId('remove-music').addEventListener('click',() => {
   soundtrack = undefined;
+  clearBeatAnalysis();
   updateOutputDetails();
   controls();
   save();

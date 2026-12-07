@@ -79,3 +79,11 @@
 #story-proposal{margin-block:8px}
 #story-proposal:empty{display:none}
 #story-status:not(:empty){margin-top:7px}
+.beat-tools{display:grid;gap:7px}
+.beat-actions{display:flex;gap:7px;flex-wrap:wrap}
+.beat-actions button{min-height:38px;padding:6px 9px;font-size:14px}
+#beat-wave{width:100%;height:72px;border-radius:8px;background:#f4ecff}
+#beat-status:empty{display:none}
+.beat-key{display:flex;gap:12px;font-size:12px}
+.beat-key span::before{content:"";width:8px;height:8px;margin-right:5px;display:inline-block;background:#7554b7;border-radius:2px}
+.beat-key span:last-child::before{background:#ba5680}

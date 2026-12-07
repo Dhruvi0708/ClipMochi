@@ -32,6 +32,15 @@
   <div class="mix-slider"><label for="clip-volume">Clip audio</label><output id="clip-level" for="clip-volume" aria-live="off">100%</output><input id="clip-volume" type="range" min="0" max="100" value="100" disabled></div>
   <div class="mix-slider"><label for="music-volume">Music</label><output id="music-level" for="music-volume" aria-live="off">25%</output><input id="music-volume" type="range" min="0" max="100" value="25" disabled></div>
   <label class="mix-check"><input id="music-fade" type="checkbox" disabled> Fade music in and out</label>
+  <div class="beat-tools">
+    <div class="beat-actions">
+      <button class="button secondary" id="analyze-beats" type="button" disabled>Analyze music</button>
+      <button class="button secondary" id="snap-beats" type="button" disabled>Snap cuts to beats</button>
+    </div>
+    <canvas id="beat-wave" width="640" height="108" hidden aria-label="Music waveform with detected beats and current cuts"></canvas>
+    <p class="hint beat-key" id="beat-key" hidden><span>Detected beats</span><span>Current cuts</span></p>
+    <p id="beat-status" class="hint" role="status"></p>
+  </div>
 </fieldset>
 <fieldset class="studio-settings">
   <legend>Video output</legend>
