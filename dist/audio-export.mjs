@@ -1,12 +1,19 @@
-export async function renderAudioMix(shots,media,music,levels) {
+import {connectSpeech,prepareNarration,scheduleBackground} from './narration.mjs';
+
+export async function renderAudioMix(shots,media,music,levels,narration) {
   const sampleRate = 44100;
   const duration = shots.reduce((time,shot) => time+shot.length,0);
   const graph = new OfflineAudioContext(2,Math.ceil(duration*sampleRate),sampleRate);
   const assets = new Map(media.map(item => [item.id,item]));
   const buffers = new Map();
-  let sources = 0;
+  const voice = await prepareNarration(graph,graph.destination,narration,duration,levels.cleanup);
+  voice?.start(0);
+  let sources = voice ? 1 : 0;
   let skipped = 0;
   let at = 0;
+  const clipGain = graph.createGain();
+  clipGain.gain.value = levels.clip;
+  connectSpeech(graph,clipGain,graph.destination,levels.cleanup);
   async function decode(file) {
     try { return await graph.decodeAudioData(await file.arrayBuffer()); }
     catch { return null; }
@@ -25,9 +32,7 @@ export async function renderAudioMix(shots,media,music,levels) {
     if (shot.start >= buffer.duration) continue;
     const source = graph.createBufferSource();
     source.buffer = buffer;
-    const gain = graph.createGain();
-    gain.gain.value = levels.clip;
-    source.connect(gain).connect(graph.destination);
+    source.connect(clipGain);
     source.start(start,shot.start,Math.min(shot.length,buffer.duration-shot.start));
     sources++;
   }
@@ -38,20 +43,12 @@ export async function renderAudioMix(shots,media,music,levels) {
     const gain = graph.createGain();
     source.buffer = buffer;
     source.loop = true;
-    if (levels.fade) {
-      const edge = Math.min(duration/2,1);
-      gain.gain.setValueAtTime(0,0);
-      gain.gain.linearRampToValueAtTime(levels.music,edge);
-      gain.gain.setValueAtTime(levels.music,duration-edge);
-      gain.gain.linearRampToValueAtTime(0,duration);
-    } else {
-      gain.gain.value = levels.music;
-    }
+    scheduleBackground(gain.gain,0,duration,levels.music,levels.fade,voice?.windows ?? []);
     source.connect(gain).connect(graph.destination);
     source.start(0);
     sources++;
   }
-  if (!sources) throw new Error('No readable audio in the cut. Add music or unmute a video clip.');
+  if (!sources) throw new Error('No readable audio in the cut. Add music, narration, or unmute a video clip.');
   return {file:encodeWave(await graph.startRendering()),skipped};
 }
 

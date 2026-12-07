@@ -87,3 +87,6 @@
 .beat-key{display:flex;gap:12px;font-size:12px}
 .beat-key span::before{content:"";width:8px;height:8px;margin-right:5px;display:inline-block;background:#7554b7;border-radius:2px}
 .beat-key span:last-child::before{background:#ba5680}
+.voice-actions{display:flex;flex-wrap:wrap;gap:7px}
+.voice-actions button{min-height:39px;padding:6px 9px;font-size:14px}
+#voice-status:empty{display:none}

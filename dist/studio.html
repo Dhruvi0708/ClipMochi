@@ -43,6 +43,19 @@
   </div>
 </fieldset>
 <fieldset class="studio-settings">
+  <legend>Voice-over</legend>
+  <label for="narration-file">Import a voice recording</label>
+  <input id="narration-file" type="file" accept="audio/*" disabled>
+  <div class="voice-actions"><button type="button" class="button secondary" id="record-voice" disabled>Record at playhead</button><button type="button" class="button secondary" id="stop-voice" hidden>Stop recording</button></div>
+  <p class="hint" id="voice-status" role="status"></p>
+  <div class="music-track" id="narration-track" hidden><span id="narration-name"></span><button class="icon" id="remove-narration" type="button" aria-label="Remove voice-over">×</button></div>
+  <div class="mix-slider"><label for="narration-volume">Voice-over volume</label><output id="narration-level" for="narration-volume" aria-live="off">100%</output><input id="narration-volume" type="range" min="0" max="100" value="100" disabled></div>
+  <label for="narration-start">Voice-over start (seconds)</label><input id="narration-start" type="number" min="0" step=".01" value="0" disabled>
+  <label class="mix-check"><input id="duck-music" type="checkbox" checked disabled> Lower music during voice-over</label>
+  <label class="mix-check"><input id="clean-speech" type="checkbox" disabled> Clean up clip and voice-over audio</label>
+  <p class="hint">Speech cleanup reduces low rumble, high hiss, and loud peaks.</p>
+</fieldset>
+<fieldset class="studio-settings">
   <legend>Video output</legend>
   <label for="transition">Transitions</label><select id="transition" disabled><option value="auto">Match editing style</option><option value="cut">Straight cuts</option><option value="fade">Fade through black</option></select>
   <div class="fields">

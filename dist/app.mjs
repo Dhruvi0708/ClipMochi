@@ -1,9 +1,10 @@
+import {connectSpeech,prepareNarration,scheduleBackground,microphoneFormat} from './narration.mjs';
 import {analyzeSoundtrack,beatsInRange,snapCuts} from './beat-sync.mjs';
 import {reviseCut,reviewCut} from './cut-review.mjs';
 import {storyCandidates,requestStory,orderStory} from './story-director.mjs';
 import {renderAudioMix} from './audio-export.mjs';
 import {readProject,saveProject,saveVersion,projectVersions,restoreVersion} from './projects-store.mjs';
-import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,musicLevel,videoBitrate} from './export-settings.mjs';
+import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,videoBitrate} from './export-settings.mjs';
 import {readSrt,subtitleFile,subtitlesAt} from './subtitles.mjs';
 import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
 
@@ -22,6 +23,7 @@ const presets = {
   vintage: { seconds: 4, filter: 'sepia(.36) saturate(.76) contrast(.95)' }
 };
 const formats = supportedFormats(window.MediaRecorder);
+const voiceFormat = microphoneFormat(window.MediaRecorder);
 let media = [];
 let shots = [];
 let captions = [];
@@ -43,7 +45,7 @@ const projectId = new URL(location.href).searchParams.get('project') || 'current
 let projectRevision = 0;
 const status = message => { byId('status').textContent = message; };
 const fields = ['title', 'prompt', 'style', 'ratio'];
-const outputFields = ['clip-volume','music-volume','transition','resolution','frame-rate','video-format','video-quality'];
+const outputFields = ['clip-volume','music-volume','transition','resolution','frame-rate','video-format','video-quality','narration-volume','narration-start'];
 
 function projectSnapshot() {
   return {
@@ -52,6 +54,9 @@ function projectSnapshot() {
     music: soundtrack, captions:captions.map(cue => ({...cue})), showSubtitles,
     output:Object.fromEntries(outputFields.map(id => [id,byId(id).value])),
     musicFade:byId('music-fade').checked,
+    narration,
+    duckMusic:byId('duck-music').checked,
+    cleanSpeech:byId('clean-speech').checked,
     captionLanguage:byId('caption-language').value,
     storyDuration:byId('story-duration').value
   };
@@ -66,6 +71,26 @@ function save() {
 }
 
 let soundtrack;
+let narration;
+let voiceRecorder;
+let voiceStream;
+
+function voiceSettings() {
+  return {
+    file:narration,
+    start:Math.max(0,Number(byId('narration-start').value) || 0),
+    volume:Number(byId('narration-volume').value)/100,
+    duck:byId('duck-music').checked
+  };
+}
+function audioSettings() {
+  return {
+    clip:Number(byId('clip-volume').value)/100,
+    music:Number(byId('music-volume').value)/100,
+    fade:byId('music-fade').checked,
+    cleanup:byId('clean-speech').checked
+  };
+}
 let beatAnalysis;
 function updateOutputDetails() {
   const [width,height] = renderDimensions(byId('ratio').value,byId('resolution').value);
@@ -78,6 +103,9 @@ function updateOutputDetails() {
   byId('music-level').textContent = byId('music-volume').value + '%';
   byId('music-track').hidden = !soundtrack;
   byId('music-name').textContent = soundtrack?.name || '';
+  byId('narration-level').textContent = byId('narration-volume').value + '%';
+  byId('narration-track').hidden = !narration;
+  byId('narration-name').textContent = narration?.name || '';
 }
 function controls() {
   byId('cut').disabled = busy || !media.length;
@@ -113,8 +141,12 @@ function controls() {
   const usableMusic = soundtrack && Number(byId('music-volume').value) > 0;
   const usableClipAudio = Number(byId('clip-volume').value) > 0 &&
     shots.some(shot => media.some(item => item.id === shot.id && !item.isPhoto));
-  byId('export-audio').disabled = busy || !shots.length || !(usableMusic || usableClipAudio);
-  for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #version-form input, #version-form button, #saved-versions button, #story-notes input, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
+  const voice = voiceSettings();
+  const usableVoice = voice.file && voice.start < duration && voice.volume > 0;
+  byId('export-audio').disabled = busy || !shots.length || !(usableMusic || usableClipAudio || usableVoice);
+  byId('record-voice').disabled = busy || !voiceFormat || !navigator.mediaDevices?.getUserMedia || playhead >= duration;
+  byId('stop-voice').hidden = voiceRecorder?.state !== 'recording';
+  for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #version-form input, #version-form button, #saved-versions button, #story-notes input, #remove-narration, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
 }
 function setBusy(value) {
   busy = value;
@@ -931,16 +963,17 @@ async function playSequence(record) {
   const transition = byId('transition').value;
   const fades = transition === 'fade' || (transition === 'auto' &&
     (/fade|gentle/.test(byId('prompt').value.toLowerCase()) || byId('style').value !== 'energetic'));
-  const clipVolume = Number(byId('clip-volume').value)/100;
-  const musicVolume = Number(byId('music-volume').value)/100;
-  const musicFade = byId('music-fade').checked;
+  const levels = audioSettings();
+  const voice = voiceSettings();
   const cutDuration = durationOfCut();
-  const useMusic = soundtrack && musicVolume > 0;
-  const useClipAudio = clipVolume > 0 && shots.some(shot => !media.find(item => item.id === shot.id).isPhoto);
+  const useMusic = soundtrack && levels.music > 0;
+  const useClipAudio = levels.clip > 0 && shots.some(shot => !media.find(item => item.id === shot.id).isPhoto);
+  const useVoice = voice.file && voice.volume > 0 && voice.start < cutDuration;
   const visuals = [];
   let audio;
   let musicSource;
   let musicGain;
+  let voiceTrack;
   let stream;
   let recorder;
   let recording;
@@ -955,7 +988,7 @@ async function playSequence(record) {
   document.addEventListener('visibilitychange', checkVisibility);
   try {
     status('Milo is getting your film ready…');
-    if (useMusic || useClipAudio) {
+    if (useMusic || useClipAudio || useVoice) {
       audio = new AudioContext();
       await audio.resume();
     }
@@ -963,8 +996,8 @@ async function playSequence(record) {
     const output = record ? mix : audio?.destination;
     const clipGain = useClipAudio ? audio.createGain() : null;
     if (clipGain) {
-      clipGain.gain.value = clipVolume;
-      clipGain.connect(output);
+      clipGain.gain.value = levels.clip;
+      connectSpeech(audio,clipGain,output,levels.cleanup);
     }
     if (useMusic) {
       const buffer = await audio.decodeAudioData(await soundtrack.arrayBuffer());
@@ -972,9 +1005,9 @@ async function playSequence(record) {
       musicSource.buffer = buffer;
       musicSource.loop = true;
       musicGain = audio.createGain();
-      musicGain.gain.value = musicLevel(musicVolume,0,cutDuration,musicFade);
       musicSource.connect(musicGain).connect(output);
     }
+    if (useVoice) voiceTrack = await prepareNarration(audio,output,voice,cutDuration,levels.cleanup);
     for (const shot of shots) {
       if (cancelled) break;
       const item = media.find(asset => asset.id === shot.id);
@@ -1003,7 +1036,14 @@ async function playSequence(record) {
       });
       recorder.start(250);
     }
-    musicSource?.start();
+    const audioStart = audio ? audio.currentTime+.025 : 0;
+    if (audio) {
+      if (musicSource) {
+        scheduleBackground(musicGain.gain,audioStart,cutDuration,levels.music,levels.fade,voiceTrack?.windows ?? []);
+        musicSource.start(audioStart);
+      }
+      voiceTrack?.start(audioStart);
+    }
     let shotStart = 0;
     for (const [index, shot] of shots.entries()) {
       if (cancelled) break;
@@ -1014,10 +1054,9 @@ async function playSequence(record) {
       await new Promise(resolve => {
         const start = performance.now();
         const draw = time => {
-          const elapsed = (time-start)/1000;
+          const elapsed = audio ? Math.max(0,audio.currentTime-audioStart-shotStart) : (time-start)/1000;
           if (cancelled || elapsed >= shot.length) { resolve(); return; }
           const timeInCut = shotStart + elapsed;
-          if (musicGain && musicFade) musicGain.gain.setTargetAtTime(musicLevel(musicVolume,timeInCut,cutDuration,true),audio.currentTime,.025);
           const opacity = fades ? fadeThroughBlack(elapsed,shot.length) : 1;
           paint(visual,shot,opacity,preset,timeInCut);
           requestAnimationFrame(draw);
@@ -1069,11 +1108,7 @@ async function downloadAudio() {
   byId('download').hidden = true;
   status('Preparing your audio mix...');
   try {
-    const {file,skipped} = await renderAudioMix(shots,media,soundtrack,{
-      clip:Number(byId('clip-volume').value)/100,
-      music:Number(byId('music-volume').value)/100,
-      fade:byId('music-fade').checked
-    });
+    const {file,skipped} = await renderAudioMix(shots,media,soundtrack,audioSettings(),voiceSettings());
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     downloadUrl = URL.createObjectURL(file);
     const link = byId('download');
@@ -1198,7 +1233,73 @@ for (const id of outputFields) {
   byId(id).addEventListener('input',() => { updateOutputDetails(); controls(); });
   byId(id).addEventListener('change',save);
 }
+async function recordVoice() {
+  if (busy || !voiceFormat) return;
+  const start = playhead;
+  const report = message => { byId('voice-status').textContent = message; };
+  setBusy(true);
+  report('Waiting for microphone access…');
+  try {
+    voiceStream = await navigator.mediaDevices.getUserMedia({
+      audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}
+    });
+    const recorder = new MediaRecorder(voiceStream,{mimeType:voiceFormat.type});
+    voiceRecorder = recorder;
+    const chunks = [];
+    const recorded = new Promise((resolve,reject) => {
+      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      recorder.onstop = () => resolve(chunks);
+      recorder.onerror = () => reject(new Error('The browser could not record the microphone.'));
+    });
+    recorder.start(250);
+    controls();
+    report('Recording at ' + start.toFixed(2) + ' s. Select Stop recording when finished.');
+    await recorded;
+    if (!chunks.length) throw new Error('No audio was captured. Hold the recording a little longer.');
+    narration = new File(chunks,'Voice-over.' + voiceFormat.extension,{type:recorder.mimeType || voiceFormat.type});
+    byId('narration-start').value = String(Math.round(start*100)/100);
+    updateOutputDetails();
+    save();
+    report('Recording added to voice-over.');
+  } catch (error) {
+    report(error.name === 'NotAllowedError' ? 'Microphone access was declined. You can still import an audio file.' :
+      error.message || 'Could not record voice-over.');
+  } finally {
+    voiceStream?.getTracks().forEach(track => track.stop());
+    voiceStream = undefined;
+    voiceRecorder = undefined;
+    setBusy(false);
+    byId('record-voice').focus({preventScroll:true});
+  }
+}
+
 byId('music-fade').addEventListener('change',save);
+byId('duck-music').addEventListener('change',save);
+byId('clean-speech').addEventListener('change',save);
+byId('narration-file').addEventListener('change',event => {
+  const file = event.target.files[0];
+  if (!file || busy) return;
+  narration = file;
+  event.target.value = '';
+  byId('voice-status').textContent = 'Voice-over added.';
+  updateOutputDetails();
+  controls();
+  save();
+});
+byId('remove-narration').addEventListener('click',() => {
+  narration = undefined;
+  byId('voice-status').textContent = 'Voice-over removed.';
+  updateOutputDetails();
+  controls();
+  save();
+  byId('narration-file').focus();
+});
+byId('record-voice').addEventListener('click',() => void recordVoice());
+byId('stop-voice').addEventListener('click',() => {
+  if (voiceRecorder?.state === 'recording') voiceRecorder.stop();
+  controls();
+});
+addEventListener('pagehide',() => voiceStream?.getTracks().forEach(track => track.stop()));
 for (const option of byId('video-format').options) {
   if (option.value !== 'auto') option.disabled = !formats.has(option.value);
 }
@@ -1362,6 +1463,9 @@ try {
     byId('caption-language').value = saved.captionLanguage ?? 'auto';
     byId('story-duration').value = saved.storyDuration ?? '30';
     soundtrack = saved.music;
+    narration = saved.narration;
+    byId('duck-music').checked = saved.duckMusic ?? true;
+    byId('clean-speech').checked = saved.cleanSpeech ?? false;
     for (const id of outputFields) {
       const control = byId(id);
       const value = saved.output?.[id];
