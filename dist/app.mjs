@@ -3,7 +3,8 @@ import {analyzeSoundtrack,beatsInRange,snapCuts} from './beat-sync.mjs';
 import {reviseCut,reviewCut} from './cut-review.mjs';
 import {storyCandidates,requestStory,orderStory} from './story-director.mjs';
 import {renderAudioMix} from './audio-export.mjs';
-import {readProject,saveProject,saveVersion,projectVersions,restoreVersion} from './projects-store.mjs';
+import {readProject,saveProject,saveVersion,projectVersions,restoreVersion,readProjectVersion,
+  createAlternateProject,studioLink} from './projects-store.mjs';
 import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,videoBitrate} from './export-settings.mjs';
 import {readSrt,subtitleFile,subtitlesAt} from './subtitles.mjs';
 import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
@@ -15,6 +16,9 @@ import {shotAudioControls,shotAudioLevel} from './shot-audio.mjs';
 import {shotRate,sourceTime,playbackControl} from './shot-timing.mjs';
 import {transitionDuration,overlayOutgoing} from './shot-transitions.mjs';
 import {textStyleControls,drawTitle,drawSubtitles} from './editor-text.mjs';
+import {connectEmotionCurve,energyAt} from './emotion-curve.mjs';
+import {alternateCuts,draftShot,paceLengths,roughPlan,replacementOptions,replaceShotSource} from './creative-cuts.mjs';
+import {compareCuts} from './version-compare.mjs';
 
 const byId = id => document.getElementById(id);
 const screen = byId('screen');
@@ -38,6 +42,7 @@ let captions = [];
 let transcription;
 let storyPlanning;
 let proposedStory;
+let replacementTarget;
 let showSubtitles = true;
 let subtitleStyle = {};
 const undoStack = [];
@@ -55,6 +60,12 @@ let projectRevision = 0;
 const status = message => { byId('status').textContent = message; };
 const fields = ['title', 'prompt', 'style', 'ratio'];
 const outputFields = ['clip-volume','music-volume','transition','resolution','frame-rate','video-format','video-quality','narration-volume','narration-start'];
+const curve = connectEmotionCurve(save);
+
+function activeCurve() {
+  const {enabled,points} = curve.value();
+  return enabled ? points : undefined;
+}
 
 function projectSnapshot() {
   return {
@@ -67,10 +78,12 @@ function projectSnapshot() {
     duckMusic:byId('duck-music').checked,
     cleanSpeech:byId('clean-speech').checked,
     captionLanguage:byId('caption-language').value,
-    storyDuration:byId('story-duration').value
+    storyDuration:byId('story-duration').value,
+    emotionCurve:curve.value()
   };
 }
 function save() {
+  byId('version-comparison').hidden = true;
   clearTimeout(textSaveTimer);
   textSaveTimer = undefined;
   const snapshot = projectSnapshot();
@@ -97,7 +110,8 @@ function audioSettings() {
     clip:Number(byId('clip-volume').value)/100,
     music:Number(byId('music-volume').value)/100,
     fade:byId('music-fade').checked,
-    cleanup:byId('clean-speech').checked
+    cleanup:byId('clean-speech').checked,
+    emotion:activeCurve()
   };
 }
 let beatAnalysis;
@@ -128,6 +142,8 @@ function controls() {
   byId('cancel-story').disabled = storyPlanning?.signal.aborted ?? false;
   byId('apply-story').disabled = busy;
   byId('story-duration').disabled = busy;
+  byId('create-alternate').disabled = busy || !media.length;
+  byId('alternate-style').disabled = busy;
   byId('scrub').disabled = busy || !shots.length;
   byId('undo').disabled = busy || !undoStack.length;
   byId('redo').disabled = busy || !redoStack.length;
@@ -144,6 +160,7 @@ function controls() {
   byId('cancel-captions').disabled = transcription?.signal.aborted ?? false;
   byId('burn-captions').disabled = busy;
   const selection = shotAt(playhead);
+  updateReplacementTarget(selection);
   byId('split').disabled = busy || !selection || selection.offset < .15 || selection.shot.length - selection.offset < .15;
   byId('play').disabled = busy || !shots.length;
   byId('export').disabled = busy || !shots.length;
@@ -156,6 +173,7 @@ function controls() {
   byId('record-voice').disabled = busy || !voiceFormat || !navigator.mediaDevices?.getUserMedia || playhead >= duration;
   byId('stop-voice').hidden = voiceRecorder?.state !== 'recording';
   for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #subtitle-appearance input, #subtitle-appearance select, #version-form input, #version-form button, #saved-versions button, #story-notes input, #remove-narration, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
+  for (const element of document.querySelectorAll('#emotion-curve input, #emotion-reset, #replacement-options button')) element.disabled = busy;
   byId('media-search').disabled = byId('media-folder-filter').disabled = busy || !media.length;
   visualSearch.controls(busy,media.length > 0);
   shotTimeline.controls(busy);
@@ -234,12 +252,12 @@ function sampleFrame(visual) {
     tones
   };
 }
-function changedScene(previous,current) {
+function frameDifference(previous,current) {
   let difference = 0;
   for (let index = 0; index < current.tones.length; index++) {
     difference += Math.abs(current.tones[index]-previous.tones[index]);
   }
-  return difference / current.tones.length > 49;
+  return difference/current.tones.length;
 }
 async function analyze(file,folder) {
   const isPhoto = file.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(file.name);
@@ -260,6 +278,7 @@ async function analyze(file,folder) {
     let score = previous.score;
     let highlight = 0;
     let scene;
+    let activity = 0;
     const width = visual.videoWidth || visual.naturalWidth;
     const height = visual.videoHeight || visual.naturalHeight;
     let thumbnail;
@@ -270,13 +289,16 @@ async function analyze(file,folder) {
         const time = duration * index / (count + 1);
         await seek(visual,time);
         const sample = sampleFrame(visual);
-        if (changedScene(previous,sample)) boundaries.push(duration * (index - .5) / (count + 1));
+        const difference = frameDifference(previous,sample);
+        activity += difference;
+        if (difference > 49) boundaries.push(duration * (index - .5) / (count + 1));
         if (sample.score > score) {
           score = sample.score;
           highlight = time;
         }
         previous = sample;
       }
+      activity = Math.min(1,activity/(count*45));
       const nextBoundary = boundaries.findIndex(time => time > highlight);
       scene = nextBoundary < 0 ? [boundaries.at(-1),duration] :
         [boundaries[nextBoundary - 1],boundaries[nextBoundary]];
@@ -287,7 +309,7 @@ async function analyze(file,folder) {
     } else {
       thumbnail = makeThumbnail(visual,width,height);
     }
-    media.push({id:crypto.randomUUID(),file,url,isPhoto,duration,score,highlight,scene,width,height,thumbnail,folder,pinned:false});
+    media.push({id:crypto.randomUUID(),file,url,isPhoto,duration,score,highlight,scene,activity,width,height,thumbnail,folder,pinned:false});
   } catch (error) {
     URL.revokeObjectURL(url);
     throw error;
@@ -454,6 +476,7 @@ function splitAtPlayhead() {
   status('Shot split at ' + playhead.toFixed(2) + ' seconds.');
 }
 function update() {
+  if (replacementTarget) clearReplacementOptions();
   byId('review-status').textContent = '';
   byId('review-findings').replaceChildren();
   render();
@@ -486,6 +509,7 @@ function renderLibrary() {
       item.pinned = !item.pinned;
       pin.textContent = item.pinned ? '★' : '☆';
       pin.setAttribute('aria-pressed',String(item.pinned));
+      controls();
       save();
     });
     pin.setAttribute('aria-pressed',String(Boolean(item.pinned)));
@@ -662,15 +686,79 @@ function renderStoryboard() {
     const time = document.createElement('small');
     time.textContent = start.toFixed(2) + '–' + at.toFixed(2) + ' s';
     info.append(title,name,time);
+    if (shot.decision) {
+      const reason = document.createElement('small');
+      reason.className = 'cut-decision';
+      reason.textContent = shot.decision + (item.isPhoto ? '' :
+        ' Uses ' + shot.start.toFixed(2) + '–' + sourceTime(shot,shot.length).toFixed(2) + ' s of the source.');
+      info.append(reason);
+    }
     const actions = document.createElement('div');
     actions.className = 'storyboard-actions';
     actions.append(button('▷','Preview storyboard shot ' + (index+1),() => setPlayhead(start+shot.length/2)));
-    if (index > 0) actions.append(button('↑','Move storyboard shot ' + (index+1) + ' earlier',() => moveShot(index,-1)));
-    if (index < shots.length-1) actions.append(button('↓','Move storyboard shot ' + (index+1) + ' later',() => moveShot(index,1)));
+    if (index > 0) actions.append(button('↑','Move storyboard shot ' + (index+1) + ' earlier',() => moveShot(index,index-1)));
+    if (index < shots.length-1) actions.append(button('↓','Move storyboard shot ' + (index+1) + ' later',() => moveShot(index,index+1)));
     actions.append(button('×','Remove storyboard shot ' + (index+1),() => removeShot(index)));
     scene.append(info,actions);
     board.append(scene);
   }
+  const used = new Set(shots.map(shot => shot.id));
+  const unused = media.filter(item => !used.has(item.id));
+  const note = byId('cut-unused');
+  note.hidden = !unused.length;
+  note.textContent = unused.length ? unused.length + ' outside this cut · ' +
+    unused.slice(0,5).map(mediaName).join(', ') + (unused.length > 5 ? '…' : '') : '';
+}
+
+function clearReplacementOptions() {
+  replacementTarget = undefined;
+  byId('replacement-options').replaceChildren();
+  byId('replacement-status').textContent = '';
+}
+function updateReplacementTarget(selection) {
+  const selected = selection && media.find(item => item.id === selection.shot.id);
+  const target = byId('replace-shot-target');
+  const description = !selected ? 'Add footage to the timeline, then move the playhead to a shot.' :
+    'Shot ' + (selection.index+1) + ' · ' + mediaName(selected) +
+    (selected.pinned ? ' · Starred media is protected.' : ' · Keep its length and try different footage.');
+  if (target.textContent !== description) target.textContent = description;
+  byId('suggest-replacement').disabled = busy || !selected || selected.pinned || media.length < 2;
+  if (replacementTarget && (selection?.shot !== replacementTarget.shot || selected?.pinned)) {
+    clearReplacementOptions();
+  }
+}
+
+function suggestReplacement() {
+  const selection = shotAt(playhead);
+  if (!selection || byId('suggest-replacement').disabled) return;
+  const points = activeCurve();
+  const energy = points ? energyAt(points,(selection.start+selection.shot.length/2)/durationOfCut()) : undefined;
+  const options = replacementOptions(selection.shot,media,shots,energy);
+  replacementTarget = selection;
+  const list = byId('replacement-options');
+  list.replaceChildren();
+  for (const item of options) {
+    const row = document.createElement('li');
+    const thumbnail = mediaThumbnail(item);
+    const name = document.createElement('strong');
+    name.textContent = mediaName(item);
+    const use = button('Use shot','Replace with ' + mediaName(item),() => {
+      const current = shotAt(playhead);
+      if (busy || current?.shot !== selection.shot || current.index !== selection.index || !media.includes(item)) return;
+      rememberCut();
+      shots[selection.index] = replaceShotSource(selection.shot,item);
+      update();
+      byId('replacement-status').textContent = 'Replaced shot ' + (selection.index+1) + ' with ' + mediaName(item) + '.' +
+        (captions.length ? ' Review the subtitles for this shot.' : '');
+      byId('suggest-replacement').focus();
+    });
+    use.className = 'button secondary small';
+    if (thumbnail) row.append(thumbnail);
+    row.append(name,use);
+    list.append(row);
+  }
+  byId('replacement-status').textContent = options.length ?
+    'Choose footage that covers the selected shot’s duration.' : 'No other source is long enough for this shot.';
 }
 function renderStoryNotes() {
   const pane = byId('story-notes');
@@ -734,8 +822,16 @@ function applyStory() {
   const selected = proposedStory.map(id => media.find(asset => asset.id === id)).filter(Boolean);
   if (!selected.length) return;
   rememberCut();
-  const each = Math.max(.15,storyLength()/selected.length);
-  shots = selected.map(asset => draftShot(asset,Math.min(each,asset.duration)));
+  const target = storyLength();
+  const points = activeCurve();
+  const lengths = paceLengths(selected.length,target/selected.length,points,target);
+  shots = selected.map((asset,index) => ({
+    ...draftShot(asset,lengths[index]),
+    decision:(asset.pinned ? 'Kept because it was starred.' :
+      index === 0 ? 'The story model placed this in the opening.' :
+      index === selected.length-1 ? 'The story model placed this in the ending.' :
+      'The story model selected this for the middle.') + (points ? ' Pacing follows the curve.' : '')
+  }));
   playhead = 0;
   proposedStory = undefined;
   renderProposal();
@@ -745,32 +841,12 @@ function applyStory() {
     (captions.length ? ' Review or regenerate your existing subtitles for the new order.' : '');
 }
 
-function draftShot(item,length) {
-  const [sceneStart,sceneEnd] = item.scene ?? [0,item.duration];
-  const duration = Math.min(length,item.duration,Math.max(.15,sceneEnd-sceneStart));
-  const start = item.isPhoto ? 0 : Math.max(0,Math.min(item.duration-duration,
-    Math.max(sceneStart,Math.min(item.highlight-duration/2,sceneEnd-duration))));
-  return {id:item.id,start,length:duration,caption:''};
-}
 function makeCut() {
-  const prompt = byId('prompt').value.toLowerCase();
-  const preset = presets[byId('style').value];
-  const length = /quick|short|fast/.test(prompt) ? 1.75 : /slow|gentle/.test(prompt) ? 5 : preset.seconds;
-  let sequence = [...media].sort((a,b) => a.file.lastModified - b.file.lastModified);
-  if (/brightest|best|highlights/.test(prompt)) {
-    const count = Math.max(1, Math.ceil(sequence.length * .7));
-    const best = new Set([...sequence].sort((a,b) => b.score - a.score).slice(0,count));
-    sequence = sequence.filter(item => item.pinned || best.has(item));
-  }
-  if (/photos? (go )?last/.test(prompt)) sequence.sort((a,b) => Number(a.isPhoto) - Number(b.isPhoto));
-  if (/photos? (go )?first/.test(prompt)) sequence.sort((a,b) => Number(b.isPhoto) - Number(a.isPhoto));
-  const target = prompt.match(/(\d+)\s*(seconds?|secs?)\b/);
-  const budget = target ? Math.max(.15, Number(target[1]) / sequence.length) : Infinity;
   rememberCut();
   playhead = 0;
-  shots = sequence.map(item => draftShot(item,Math.min(length,budget)));
+  shots = roughPlan(media,{prompt:byId('prompt').value,seconds:presets[byId('style').value].seconds,points:activeCurve()});
   update();
-  status('Rough cut ready · ' + shots.length + ' shots · ' + shots.reduce((total,shot) => total + shot.length,0).toFixed(1) + ' seconds');
+  status('Rough cut ready · ' + shots.length + ' shots · ' + durationOfCut().toFixed(1) + ' seconds. See edit decisions in Storyboard.');
 }
 
 function updateSubtitles() {
@@ -1079,6 +1155,13 @@ async function playSequence(record) {
   const levels = audioSettings();
   const voice = voiceSettings();
   const cutDuration = durationOfCut();
+  const fadeEdge = (shot,start) => {
+    if (transition === 'auto' && levels.emotion) {
+      const energy = energyAt(levels.emotion,(start+shot.length/2)/cutDuration);
+      return energy <= .7 ? .32 - .23*energy : 0;
+    }
+    return fades ? .22 : 0;
+  };
   const useMusic = soundtrack && levels.music > 0;
   const useClipAudio = levels.clip > 0 && shots.some(shotHasAudio);
   const useVoice = voice.file && voice.volume > 0 && voice.start < cutDuration;
@@ -1140,7 +1223,7 @@ async function playSequence(record) {
       }
     }
     if (cancelled) throw new Error('Playback stopped.');
-    paint(visuals[0],shots[0],0,preset,0,{opacity:fades ? 0 : 1});
+    paint(visuals[0],shots[0],0,preset,0,{opacity:fadeEdge(shots[0],0) ? 0 : 1});
     if (record) {
       stream = screen.captureStream(fps);
       for (const track of mix?.stream.getAudioTracks() || []) stream.addTrack(track);
@@ -1157,7 +1240,7 @@ async function playSequence(record) {
     const audioStart = audio ? audio.currentTime+.025 : 0;
     if (audio) {
       if (musicSource) {
-        scheduleBackground(musicGain.gain,audioStart,cutDuration,levels.music,levels.fade,voiceTrack?.windows ?? []);
+        scheduleBackground(musicGain.gain,audioStart,cutDuration,levels.music,levels.fade,voiceTrack?.windows ?? [],levels.emotion);
         musicSource.start(audioStart);
       }
       voiceTrack?.start(audioStart);
@@ -1170,6 +1253,7 @@ async function playSequence(record) {
       status((record ? 'Rendering' : 'Playing') + ' shot ' + (index + 1) + ' of ' + shots.length + (record ? ' · Keep this tab visible' : ''));
       activeVideo = visual instanceof HTMLVideoElement ? visual : null;
       const blend = transitionDuration(transition,shots[index-1],shot);
+      const fade = fadeEdge(shot,shotStart);
       if (activeVideo) await activeVideo.play();
       await new Promise(resolve => {
         const start = performance.now();
@@ -1177,7 +1261,7 @@ async function playSequence(record) {
           const elapsed = audio ? Math.max(0,audio.currentTime-audioStart-shotStart) : (time-start)/1000;
           if (cancelled || elapsed >= shot.length) { resolve(); return; }
           const timeInCut = shotStart + elapsed;
-          const opacity = fades ? fadeThroughBlack(elapsed,shot.length) : 1;
+          const opacity = fade ? fadeThroughBlack(elapsed,shot.length,fade) : 1;
           paint(visual,shot,elapsed,preset,timeInCut,{opacity,outgoing,transition,progress:blend ? elapsed/blend : 1});
           requestAnimationFrame(draw);
         };
@@ -1436,6 +1520,32 @@ byId('project-list-link').addEventListener('click',async event => {
   location.href = byId('project-list-link').href;
 });
 byId('cut').addEventListener('click', makeCut);
+byId('suggest-replacement').addEventListener('click',suggestReplacement);
+const alternateStyle = byId('alternate-style');
+for (const [key,variant] of Object.entries(alternateCuts)) alternateStyle.add(new Option(variant.label,key));
+byId('alternate-form').addEventListener('submit',async event => {
+  event.preventDefault();
+  if (busy || !media.length) return;
+  const variant = alternateCuts[alternateStyle.value];
+  const result = byId('alternate-status');
+  const link = byId('open-alternate');
+  link.hidden = true;
+  setBusy(true);
+  try {
+    const suffix = ' · ' + variant.label;
+    const title = (byId('title').value.trim() || 'Untitled film').slice(0,80-suffix.length) + suffix;
+    const alternate = roughPlan(media,{prompt:variant.prompt,seconds:presets[variant.style].seconds,points:activeCurve()});
+    const id = await createAlternateProject(projectSnapshot(),title,variant,alternate);
+    result.textContent = 'Saved ' + title + ' in My projects.';
+    link.href = studioLink(id);
+    link.hidden = false;
+  } catch (error) {
+    result.textContent = error.message || 'Could not save the alternate cut.';
+  } finally {
+    setBusy(false);
+    requestFrame();
+  }
+});
 byId('scrub').addEventListener('input',event => setPlayhead(Number(event.target.value)));
 byId('split').addEventListener('click',splitAtPlayhead);
 byId('undo').addEventListener('click',() => restoreCut(undoStack,redoStack));
@@ -1445,6 +1555,43 @@ let versionsBusy = false;
 const versionDate = new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
 function versionStatus(message) {
   byId('version-status').textContent = message;
+}
+function showComparison(version,snapshot) {
+  const {notes,rows} = compareCuts(snapshot,projectSnapshot());
+  const panel = byId('version-comparison');
+  byId('comparison-title').textContent = version.label + ' compared with current cut';
+  const noteBox = byId('comparison-notes');
+  noteBox.replaceChildren();
+  for (const note of notes) {
+    const line = document.createElement('p');
+    line.className = 'hint';
+    line.textContent = note;
+    noteBox.append(line);
+  }
+  const rowBox = byId('comparison-rows');
+  rowBox.replaceChildren();
+  for (const row of rows) {
+    const element = document.createElement('div');
+    element.className = 'comparison-row';
+    const title = document.createElement('strong');
+    title.textContent = 'Shot ' + row.index;
+    const before = document.createElement('span');
+    before.textContent = 'Saved · ' + row.before;
+    const after = document.createElement('span');
+    after.textContent = 'Current · ' + row.after;
+    element.append(title,before,after);
+    for (const change of row.changes) {
+      const note = document.createElement('small');
+      note.className = 'hint';
+      note.textContent = change;
+      element.append(note);
+    }
+    rowBox.append(element);
+  }
+  if (!rows.length && !notes.length) noteBox.textContent = 'No timeline or editing setting differences found.';
+  panel.hidden = false;
+  panel.tabIndex = -1;
+  panel.focus();
 }
 async function renderVersions() {
   const versions = await projectVersions(projectId);
@@ -1463,8 +1610,15 @@ async function renderVersions() {
       location.reload();
     }));
     restore.className = 'button secondary';
+    const compare = button('Compare','Compare ' + version.label,() => void versionAction(async () => {
+      showComparison(version,await readProjectVersion(projectId,version.id));
+    }));
+    compare.className = 'button secondary';
+    const actions = document.createElement('div');
+    actions.className = 'version-actions';
+    actions.append(compare,restore);
     info.append(title,detail);
-    row.append(info,restore);
+    row.append(info,actions);
     list.append(row);
   }
   if (!versions.length) versionStatus('Save a version to keep this cut for later.');
@@ -1586,6 +1740,7 @@ try {
     captions = saved.captions ?? [];
     showSubtitles = saved.showSubtitles ?? true;
     subtitleStyle = saved.subtitleStyle ?? {};
+    curve.restore(saved.emotionCurve);
     byId('caption-language').value = saved.captionLanguage ?? 'auto';
     byId('story-duration').value = saved.storyDuration ?? '30';
     soundtrack = saved.music;

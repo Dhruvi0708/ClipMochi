@@ -32,8 +32,8 @@ export function supportedFormats(recorder) {
   return formats;
 }
 
-export function fadeThroughBlack(elapsed,duration) {
-  const edge = Math.min(.22,duration/2);
+export function fadeThroughBlack(elapsed,duration,seconds = .22) {
+  const edge = Math.min(seconds,duration/2);
   return Math.max(0,Math.min(1,elapsed/edge,(duration-elapsed)/edge));
 }
 

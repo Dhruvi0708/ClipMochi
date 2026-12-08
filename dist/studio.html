@@ -86,6 +86,26 @@
 <div class="editing"><div class="preview"><canvas id="screen" width="960" height="540" aria-label="Film preview"></canvas><p id="empty">Your film will appear here.</p></div><div class="toolbar"><button class="button secondary" id="play" disabled>Preview</button><button class="button primary" id="export" disabled>Download video</button><button class="button secondary" id="export-audio" disabled>Download audio</button><button class="button secondary" id="export-thumbnail" type="button" disabled>Download frame as PNG</button></div><p class="status" id="status" role="status"></p><a class="button secondary" id="download" hidden>Save export</a><details class="storyboard-panel" id="storyboard" hidden>
   <summary>Storyboard</summary>
   <ol id="storyboard-scenes" aria-label="Story order"></ol>
+  <p id="cut-unused" class="hint" hidden></p>
+</details>
+<details class="storyboard-panel" id="emotion-curve">
+  <summary>Emotion Curve</summary>
+  <p class="hint">Shape the pace of generated cuts, the background music level, and automatic transitions.</p>
+  <label class="mix-check"><input id="emotion-enabled" type="checkbox"> Use the Emotion Curve</label>
+  <canvas id="emotion-graph" width="640" height="108" aria-hidden="true"></canvas>
+  <div id="emotion-points"></div>
+  <button class="button secondary small" id="emotion-reset" type="button">Reset curve</button>
+</details>
+<details class="storyboard-panel" id="alternate-cuts">
+  <summary>Alternate cuts</summary>
+  <p class="hint">Draft a new project from your existing media. Add subtitles and a voice-over for the new edit when it’s ready.</p>
+  <form id="alternate-form" class="version-form">
+    <label for="alternate-style">New cut style</label>
+    <select id="alternate-style"></select>
+    <button id="create-alternate" class="button secondary" type="submit" disabled>Create alternate cut</button>
+  </form>
+  <p id="alternate-status" class="hint" role="status"></p>
+  <a id="open-alternate" class="button small primary" hidden>Open alternate cut</a>
 </details>
 <details class="storyboard-panel" id="story-director">
   <summary>AI Story Director</summary>
@@ -109,6 +129,13 @@
   </form>
   <p id="command-status" class="hint" role="status"></p>
 </details>
+<details class="storyboard-panel" id="replace-shot-panel">
+  <summary>Replace a shot</summary>
+  <p class="hint" id="replace-shot-target"></p>
+  <button id="suggest-replacement" class="button secondary small" type="button" disabled>Find replacement shots</button>
+  <p id="replacement-status" class="hint" role="status"></p>
+  <ul id="replacement-options" aria-label="Replacement shots"></ul>
+</details>
 <details class="storyboard-panel" id="cut-review">
   <summary>Review the cut</summary>
   <p class="hint">Check shot pacing, repeated footage, subtitle timing, and audio levels.</p>
@@ -125,6 +152,11 @@
   </form>
   <p id="version-status" class="hint" role="status"></p>
   <ul id="saved-versions" aria-label="Saved versions"></ul>
+  <section id="version-comparison" aria-labelledby="comparison-title" hidden>
+    <h3 id="comparison-title">Version comparison</h3>
+    <div id="comparison-notes"></div>
+    <div id="comparison-rows"></div>
+  </section>
 </details>
 <h3>Timeline</h3>
 <div class="timeline-tools">

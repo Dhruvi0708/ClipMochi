@@ -104,6 +104,17 @@ export function createProject(copyOf) {
   });
 }
 
+export function createAlternateProject(snapshot,title,{prompt,style,ratio},shots) {
+  return transaction('readwrite',(projects,summaries) => {
+    const id = crypto.randomUUID();
+    writeRecords(projects,summaries,id,{
+      ...snapshot,values:[title,prompt,style,ratio],shots,captions:[],narration:undefined,
+      archived:false,revision:1,updatedAt:Date.now()
+    });
+    return id;
+  });
+}
+
 export function archiveProject(id,archived) {
   return transaction('readwrite',async (projects,summaries) => {
     const project = await requested(projects.get(id));
@@ -134,6 +145,14 @@ export function projectVersions(projectId) {
       shots:snapshot.shots.length,
       duration:snapshot.shots.reduce((total,shot) => total+shot.length,0)
     })).sort((a,b) => b.createdAt-a.createdAt);
+  },true);
+}
+
+export function readProjectVersion(projectId,versionId) {
+  return transaction('readonly',async (_projects,_summaries,versions) => {
+    const version = await requested(versions.get(versionId));
+    if (!version || version.projectId !== projectId) throw new Error('Could not find that version.');
+    return version.snapshot;
   },true);
 }
 

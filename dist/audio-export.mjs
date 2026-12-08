@@ -49,7 +49,7 @@ export async function renderAudioMix(shots,media,music,levels,narration) {
     const gain = graph.createGain();
     source.buffer = buffer;
     source.loop = true;
-    scheduleBackground(gain.gain,0,duration,levels.music,levels.fade,voice?.windows ?? []);
+    scheduleBackground(gain.gain,0,duration,levels.music,levels.fade,voice?.windows ?? [],levels.emotion);
     source.connect(gain).connect(graph.destination);
     source.start(0);
     sources++;
