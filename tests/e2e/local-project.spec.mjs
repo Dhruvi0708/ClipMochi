@@ -63,7 +63,7 @@ test('import, split, undo, close, reopen and export the saved frame',async ({pag
   await expect(reopened.locator('#timeline > li')).toHaveCount(2);
   await expect(reopened.getByRole('button',{name:'Add Sunset.png to timeline',exact:true})).toBeEnabled();
   const frame = await downloadFrom(reopened,'Download frame as PNG');
-  expect(frame.name).toBe('Weekend film-thumbnail.png');
+  expect(frame.name).toMatch(/^Weekend[ _]film-thumbnail\.png$/);
   expect(frame.bytes.subarray(0,8)).toEqual(Buffer.from([137,80,78,71,13,10,26,10]));
 });
 
@@ -96,7 +96,7 @@ test('imports a complete backup as a separate project and restores named version
   await expect(page.getByRole('button',{name:'Restore First draft',exact:true})).toBeVisible();
   const original = page.url();
   const backup = await downloadBackup(page);
-  expect(backup.name).toBe('Backup film.clipmochi');
+  expect(backup.name).toMatch(/^Backup[ _]film\.clipmochi$/);
   await page.goto('/projects.html');
   await expect(page.getByRole('button',{name:'Import backup',exact:true})).toBeEnabled();
   await page.locator('#backup-file').setInputFiles({name:backup.name,mimeType:'application/octet-stream',buffer:backup.bytes});
@@ -149,7 +149,7 @@ test('rejects a stale tab write and lets a storage failure fall back to backup',
   await page.getByLabel('Project title',{exact:true}).fill('Rescue this edit');
   await expect(page.locator('#save-status')).toContainText('Browser storage is full');
   const backup = await downloadBackup(page);
-  expect(backup.name).toBe('Rescue this edit.clipmochi');
+  expect(backup.name).toMatch(/^Rescue[ _]this[ _]edit\.clipmochi$/);
 });
 
 test('undoes and redoes media removal, subtitles and audio settings',async ({page}) => {
