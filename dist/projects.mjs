@@ -1,4 +1,6 @@
-import {archiveProject,createProject,listProjects,studioLink} from './projects-store.mjs';
+import {archiveProject,createProject,importProjectArchive,listProjects,readProjectArchive,studioLink} from './projects-store.mjs';
+import {prepareBackup,readBackup} from './project/backup.mjs';
+import {storageMessage} from './project/schema.mjs';
 
 const byId = id => document.getElementById(id);
 const list = byId('project-list');
@@ -23,6 +25,7 @@ function render() {
   const matches = projects.filter(project => project.archived === archived && project.title.toLowerCase().includes(search));
   list.replaceChildren();
   byId('create-project').disabled = busy;
+  byId('import-project').disabled = busy;
   for (const project of matches) {
     const card = document.createElement('li');
     const title = document.createElement('h2');
@@ -47,6 +50,10 @@ function render() {
       await archiveProject(project.id,!archived);
       status.textContent = archived ? 'Project restored.' : 'Project archived. You can restore it later.';
     })));
+    controls.append(action('Prepare backup',() => void change(async () => {
+      prepareBackup(await readProjectArchive(project.id),byId('save-backup-file'));
+      status.textContent = 'Backup ready for ' + project.title + '.';
+    })));
     card.append(title,details,saved,controls);
     list.append(card);
   }
@@ -66,7 +73,7 @@ async function change(operation,open = false) {
     if (open) location.href = studioLink(result);
     else projects = (await listProjects()).sort((a,b) => b.updatedAt-a.updatedAt);
   } catch (error) {
-    status.textContent = error.message || 'Could not open the local project library.';
+    status.textContent = storageMessage(error,'Could not open the local project library.');
   } finally {
     busy = false;
     render();
@@ -74,6 +81,17 @@ async function change(operation,open = false) {
 }
 
 byId('create-project').addEventListener('click',() => void change(() => createProject(),true));
+byId('import-project').addEventListener('click',() => byId('backup-file').click());
+byId('backup-file').addEventListener('change',async event => {
+  const file = event.target.files[0];
+  if (file) await change(async () => {
+    status.textContent = 'Reading project backup…';
+    const backup = await readBackup(file);
+    status.textContent = 'Saving imported project…';
+    return importProjectArchive(backup);
+  },true);
+  event.target.value = '';
+});
 for (const id of ['find-project','archived-projects']) {
   byId(id).addEventListener('input',() => { status.textContent = ''; render(); });
 }

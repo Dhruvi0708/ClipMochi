@@ -1,0 +1,25 @@
+# Feature status
+
+This inventory distinguishes working entry points seen in the source from capabilities covered by automated tests. For the test commands and their scope, see [TESTING.md](TESTING.md).
+
+## Available in the editor
+
+- Pastel landing page with an animated, skippable opening, scroll-linked filmstrip, reactive 3D mascots, runaway stars, pointer ripples and reduced-motion handling.
+- Browser-local Studio and My Projects pages. The library supports thumbnails, source preview, exact duplicate detection, media renaming, folders and filtering.
+- Rough cuts, editing presets, must-include clips, a story proposal and storyboard, alternate cuts, single-shot replacement and the Emotion Curve.
+- Timeline scrubbing, drag and drop, split, trim, reorder and shot undo and redo. Shot controls include transforms, speed presets, picture styling and photo motion.
+- Straight cuts, fade, dissolve and wipe. The dissolve and wipe use a held outgoing image at a cut.
+- Music upload, beat markers and snapping, voice-over, ducking, speech cleanup, subtitle generation and editing, and SRT/VTT delivery.
+- Local projects, named versions, compare, restore, archive and duplicate. The foundation adds versioned snapshots, limited text recovery and a project backup file containing original sources and saved versions.
+- Video export in browser-supported MP4 or WebM, audio mix export as WAV, and PNG frame export. The current interface offers 480p, 720p and 1080p options.
+
+## Partial implementations
+
+- Scene and highlight analysis uses sampled frames and basic brightness, detail and frame-change metrics. Visual search uses image and text embeddings. Story planning ranks available metadata and clip descriptions. The editor has no general activity tagging, shake estimation or full quality audit.
+- Milo supports story planning and a limited set of edit commands. The full dialogue, confirmed edit proposals and operation registry remain open.
+- Saved versions preserve project snapshots. Shot history has an explicit undo limit. Undo for edits outside the shot timeline is still incomplete.
+- The homepage uses the animated crew. Production stages have status text and some cancellation controls. A character-driven processing and celebration sequence remains open.
+
+## Planned
+
+The multitrack compositor, advanced effects, broader footage understanding, guided Milo, reusable templates, cloud accounts, background rendering, collaboration and public-launch work are tracked in [ROADMAP.md](ROADMAP.md).

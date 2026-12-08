@@ -10,9 +10,11 @@
 <body class="studio-page">
 <header><div class="wrap header"><a class="brand" href="./"><span class="logo" aria-hidden="true">▶</span>Clip<span>Mochi</span></a><nav aria-label="Main navigation"><a class="button small secondary" href="./">Home</a><a class="button small primary" href="studio.html">Studio</a></nav></div></header>
 <main class="wrap project-library">
-  <div class="project-heading"><div><p class="overline">YOUR WORKSPACE</p><h1>My projects</h1><p class="hint">Projects are saved in this browser.</p></div><button class="button primary" type="button" id="create-project">New project</button></div>
+  <div class="project-heading"><div><p class="overline">YOUR WORKSPACE</p><h1>My projects</h1><p class="hint">Projects are saved in this browser.</p></div><div class="project-card-actions"><button class="button secondary" type="button" id="import-project">Import backup</button><button class="button primary" type="button" id="create-project">New project</button></div></div>
+  <input id="backup-file" type="file" accept=".clipmochi,application/octet-stream" hidden>
   <div class="project-search"><label for="find-project">Find a project</label><input type="search" id="find-project" placeholder="Search project titles"><label><input type="checkbox" id="archived-projects"> Show archived</label></div>
   <p id="project-status" class="status" role="status"></p>
+  <a id="save-backup-file" class="button secondary small" hidden>Save backup file</a>
   <ul id="project-list" class="project-grid" aria-label="Projects"></ul>
 </main>
 </body>

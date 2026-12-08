@@ -4,7 +4,7 @@ import {reviseCut,reviewCut} from './cut-review.mjs';
 import {storyCandidates,requestStory,orderStory} from './story-director.mjs';
 import {renderAudioMix} from './audio-export.mjs';
 import {readProject,saveProject,saveVersion,projectVersions,restoreVersion,readProjectVersion,
-  createAlternateProject,studioLink} from './projects-store.mjs';
+  createAlternateProject,readProjectArchive,studioLink} from './projects-store.mjs';
 import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,videoBitrate} from './export-settings.mjs';
 import {readSrt,subtitleFile,subtitlesAt} from './subtitles.mjs';
 import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
@@ -19,6 +19,10 @@ import {textStyleControls,drawTitle,drawSubtitles} from './editor-text.mjs';
 import {connectEmotionCurve,energyAt} from './emotion-curve.mjs';
 import {alternateCuts,draftShot,paceLengths,roughPlan,replacementOptions,replaceShotSource} from './creative-cuts.mjs';
 import {compareCuts} from './version-compare.mjs';
+import {createCutHistory} from './project/cut-history.mjs';
+import {prepareBackup} from './project/backup.mjs';
+import {storageMessage} from './project/schema.mjs';
+import {createTextRecovery} from './project/text-recovery.mjs';
 
 const byId = id => document.getElementById(id);
 const screen = byId('screen');
@@ -45,8 +49,7 @@ let proposedStory;
 let replacementTarget;
 let showSubtitles = true;
 let subtitleStyle = {};
-const undoStack = [];
-const redoStack = [];
+const cutHistory = createCutHistory();
 let playhead = 0;
 let previewRequest = 0;
 let paintedRequest = 0;
@@ -56,7 +59,11 @@ let downloadUrl;
 let persistence = Promise.resolve();
 let textSaveTimer;
 const projectId = new URL(location.href).searchParams.get('project') || 'current';
+const textRecovery = createTextRecovery(projectId);
 let projectRevision = 0;
+let storageReady = false;
+let savedText = [];
+let saveSequence = 0;
 const status = message => { byId('status').textContent = message; };
 const fields = ['title', 'prompt', 'style', 'ratio'];
 const outputFields = ['clip-volume','music-volume','transition','resolution','frame-rate','video-format','video-quality','narration-volume','narration-start'];
@@ -86,10 +93,22 @@ function save() {
   byId('version-comparison').hidden = true;
   clearTimeout(textSaveTimer);
   textSaveTimer = undefined;
+  if (!storageReady) return;
   const snapshot = projectSnapshot();
+  const sequence = ++saveSequence;
+  const indicator = byId('save-status');
+  if (indicator.textContent !== 'Saving locally…') indicator.textContent = 'Saving locally…';
   persistence = persistence.then(async () => {
     projectRevision = await saveProject(projectId,snapshot,projectRevision);
-  }).catch(error => status(error.message || 'Local project saving is unavailable. Keep this tab open until you export.'));
+    savedText = snapshot.values.slice(0,2);
+    textRecovery.committed(savedText);
+    if (sequence === saveSequence) indicator.textContent = 'Saved on this device.';
+  }).catch(error => {
+    if (sequence === saveSequence) {
+      indicator.textContent = storageMessage(error,'Could not save your latest changes.');
+      console.warn('ClipMochi project save failed',{name:error?.name ?? 'Error'});
+    }
+  });
 }
 
 let soundtrack;
@@ -145,8 +164,9 @@ function controls() {
   byId('create-alternate').disabled = busy || !media.length;
   byId('alternate-style').disabled = busy;
   byId('scrub').disabled = busy || !shots.length;
-  byId('undo').disabled = busy || !undoStack.length;
-  byId('redo').disabled = busy || !redoStack.length;
+  byId('undo').disabled = busy || !cutHistory.canUndo;
+  byId('redo').disabled = busy || !cutHistory.canRedo;
+  byId('backup-project').disabled = busy;
   const duration = durationOfCut();
   byId('add-caption').disabled = busy || playhead >= duration;
   const hasSubtitles = captions.some(cue => cue.text.trim() && (duration === 0 || cue.start < duration));
@@ -261,6 +281,11 @@ function frameDifference(previous,current) {
 }
 async function analyze(file,folder) {
   const isPhoto = file.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(file.name);
+  if (!isPhoto && !file.type.startsWith('video/') &&
+      /^(text|audio)\/|^application\/(pdf|zip)$/i.test(file.type) &&
+      !/\.(mp4|mov|webm|m4v|ogv|avi|mpe?g)$/i.test(file.name)) {
+    throw new Error('Choose a photo or video supported by your browser.');
+  }
   const url = URL.createObjectURL(file);
   try {
     const visual = await openVisual(url, isPhoto);
@@ -434,14 +459,11 @@ function seekShot(index) {
   setPlayhead(start + shots[index].length/2);
 }
 function rememberCut() {
-  undoStack.push({shots:shots.map(shot => ({...shot})),playhead});
-  if (undoStack.length > 30) undoStack.shift();
-  redoStack.length = 0;
+  cutHistory.record(shots,playhead);
 }
-function restoreCut(source,destination) {
-  if (!source.length) return;
-  destination.push({shots,playhead});
-  const previous = source.pop();
+function restoreCut(direction) {
+  const previous = cutHistory.move(direction,shots,playhead);
+  if (!previous) return;
   shots = previous.shots;
   playhead = previous.playhead;
   update();
@@ -523,8 +545,7 @@ function renderLibrary() {
         visualSearch.remove(item.id);
         if (proposedStory?.includes(item.id)) { proposedStory = undefined; renderProposal(); }
         shots = shots.filter(shot => shot.id !== item.id);
-        undoStack.length = 0;
-        redoStack.length = 0;
+        cutHistory.clear();
         update();
       }));
     row.append(info,actions);
@@ -1128,9 +1149,16 @@ async function exportThumbnail() {
 let cancelPlayback;
 async function playSequence(record) {
   if (busy || !shots.length) return;
+  const levels = audioSettings();
+  const voice = voiceSettings();
+  const cutDuration = durationOfCut();
+  const useMusic = soundtrack && levels.music > 0;
+  const useClipAudio = levels.clip > 0 && shots.some(shotHasAudio);
+  const useVoice = voice.file && voice.volume > 0 && voice.start < cutDuration;
+  const availableFormats = supportedFormats(window.MediaRecorder,Boolean(useMusic || useClipAudio || useVoice));
   const choice = byId('video-format').value;
-  const format = choice === 'auto' ? formats.keys().next().value : choice;
-  const selectedMime = formats.get(format);
+  const format = choice === 'auto' ? availableFormats.keys().next().value : choice;
+  const selectedMime = availableFormats.get(format);
   if (record && (!selectedMime || !screen.captureStream)) {
     status('Video export is unavailable in this browser. Try a current desktop browser.');
     return;
@@ -1152,9 +1180,6 @@ async function playSequence(record) {
   const transition = byId('transition').value;
   const fades = transition === 'fade' || (transition === 'auto' &&
     (/fade|gentle/.test(byId('prompt').value.toLowerCase()) || byId('style').value !== 'energetic'));
-  const levels = audioSettings();
-  const voice = voiceSettings();
-  const cutDuration = durationOfCut();
   const fadeEdge = (shot,start) => {
     if (transition === 'auto' && levels.emotion) {
       const energy = energyAt(levels.emotion,(start+shot.length/2)/cutDuration);
@@ -1162,9 +1187,6 @@ async function playSequence(record) {
     }
     return fades ? .22 : 0;
   };
-  const useMusic = soundtrack && levels.music > 0;
-  const useClipAudio = levels.clip > 0 && shots.some(shotHasAudio);
-  const useVoice = voice.file && voice.volume > 0 && voice.start < cutDuration;
   const visuals = [];
   let audio;
   let musicSource;
@@ -1173,6 +1195,7 @@ async function playSequence(record) {
   let stream;
   let recorder;
   let recording;
+  let stopTimer;
   let activeVideo;
   let pausedForVisibility = false;
   const checkVisibility = () => {
@@ -1273,7 +1296,9 @@ async function playSequence(record) {
       shotStart += shot.length;
     }
     if (recorder?.state === 'recording') recorder.stop();
-    const file = recording && await recording;
+    const file = recording && await Promise.race([recording,new Promise((_,reject) => {
+      stopTimer = setTimeout(() => reject(new Error('The browser did not finish recording. Try another video format.')),6000);
+    })]);
     if (cancelled) {
       status(pausedForVisibility ? 'Export stopped because the tab was hidden. Keep the studio visible while rendering.' : 'Playback stopped.');
     } else if (record) {
@@ -1291,6 +1316,7 @@ async function playSequence(record) {
   } catch (error) {
     status(cancelled ? 'Playback stopped.' : error.message || 'Milo could not play this cut.');
   } finally {
+    clearTimeout(stopTimer);
     if (recorder?.state === 'recording') recorder.stop();
     stream?.getTracks().forEach(track => track.stop());
     for (const visual of visuals) {
@@ -1548,8 +1574,8 @@ byId('alternate-form').addEventListener('submit',async event => {
 });
 byId('scrub').addEventListener('input',event => setPlayhead(Number(event.target.value)));
 byId('split').addEventListener('click',splitAtPlayhead);
-byId('undo').addEventListener('click',() => restoreCut(undoStack,redoStack));
-byId('redo').addEventListener('click',() => restoreCut(redoStack,undoStack));
+byId('undo').addEventListener('click',() => restoreCut('undo'));
+byId('redo').addEventListener('click',() => restoreCut('redo'));
 byId('play').addEventListener('click', () => cancelPlayback ? cancelPlayback() : void playSequence(false));
 let versionsBusy = false;
 const versionDate = new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
@@ -1623,7 +1649,7 @@ async function renderVersions() {
   }
   if (!versions.length) versionStatus('Save a version to keep this cut for later.');
 }
-async function versionAction(work) {
+async function versionAction(work,report = versionStatus) {
   if (busy || versionsBusy) return;
   versionsBusy = true;
   setBusy(true);
@@ -1632,7 +1658,7 @@ async function versionAction(work) {
     await persistence;
     await work();
   } catch (error) {
-    versionStatus(error.message || 'Could not update version history.');
+    report(storageMessage(error,'Could not complete the project operation.'));
   } finally {
     versionsBusy = false;
     setBusy(false);
@@ -1695,19 +1721,48 @@ byId('version-form').addEventListener('submit',event => {
     versionStatus('Saved ' + label + '.');
   });
 });
+const backupStatus = message => { byId('backup-status').textContent = message; };
+byId('backup-project').addEventListener('click',() => void versionAction(async () => {
+  backupStatus('Preparing backup…');
+  let versions = [];
+  let versionWarning = '';
+  if (storageReady && projectRevision > 0) {
+    try {
+      ({versions} = await readProjectArchive(projectId));
+    } catch {
+      versionWarning = ' Saved versions could not be read.';
+    }
+  }
+  prepareBackup({project:projectSnapshot(),versions},byId('save-backup-file'));
+  backupStatus('Project backup ready.' + versionWarning);
+},backupStatus));
 byId('export').addEventListener('click',() => void playSequence(true));
 byId('export-thumbnail').addEventListener('click',() => void exportThumbnail());
 byId('export-audio').addEventListener('click',() => void downloadAudio());
 for (const id of ['title','prompt']) {
   byId(id).addEventListener('input',() => {
+    if (savedText.length) textRecovery.remember(savedText,[byId('title').value,byId('prompt').value]);
+    if (storageReady) {
+      saveSequence++;
+      const indicator = byId('save-status');
+      if (indicator.textContent !== 'Unsaved changes…') indicator.textContent = 'Unsaved changes…';
+    }
     clearTimeout(textSaveTimer);
     textSaveTimer = setTimeout(save,250);
   });
 }
-addEventListener('pagehide',() => {
+function flushPendingText() {
   if (textSaveTimer !== undefined) save();
+}
+addEventListener('pagehide',flushPendingText);
+document.addEventListener('visibilitychange',() => {
+  if (document.hidden) flushPendingText();
 });
 for (const id of fields) byId(id).addEventListener('change', () => {
+  if (id === 'title' || id === 'prompt') {
+    flushPendingText();
+    return;
+  }
   if (id === 'ratio') updateOutputDetails();
   save();
   if (id === 'style' || id === 'ratio') requestFrame();
@@ -1759,9 +1814,26 @@ try {
     status(saved.archived ? 'Restore this archived project from My projects before saving changes.' :
       soundtrack ? 'Project restored · Music: ' + soundtrack.name : 'Project restored from this browser.');
   }
+  storageReady = true;
+  savedText = [byId('title').value,byId('prompt').value];
+  if (saved?.archived) {
+    byId('save-status').textContent = 'Archived project. Restore it in My projects to save edits.';
+  } else if (saved) {
+    byId('save-status').textContent = 'Saved on this device.';
+  }
 } catch (error) {
-  status(error.message || 'Local project saving is unavailable. You can still edit and export.');
+  byId('save-status').textContent = storageMessage(error,'Local project saving is unavailable.');
+  console.warn('ClipMochi project restore failed',{name:error?.name ?? 'Error'});
 } finally {
+  if (storageReady) {
+    const recovered = textRecovery.recover(savedText);
+    if (recovered.some((text,index) => text !== savedText[index])) {
+      byId('title').value = recovered[0];
+      byId('prompt').value = recovered[1];
+      status('Recovered unsaved project text.');
+      save();
+    }
+  }
   const locationURL = new URL(location.href);
   const style = locationURL.searchParams.get('style');
   if (Object.hasOwn(presets,style)) {

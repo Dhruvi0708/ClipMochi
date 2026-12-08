@@ -19,12 +19,13 @@ export function videoBitrate(resolution,quality,ratio) {
   return Math.max(980000,Math.round(width*height*density/1000)*1000);
 }
 
-export function supportedFormats(recorder) {
+export function supportedFormats(recorder,hasAudio = true) {
   const formats = new Map();
   if (!recorder?.isTypeSupported) return formats;
   for (const [name,types] of [
     ['mp4',['video/mp4']],
-    ['webm',['video/webm;codecs=vp8,opus','video/webm;codecs=vp9,opus','video/webm']]
+    ['webm',hasAudio ? ['video/webm;codecs=vp8,opus','video/webm;codecs=vp9,opus','video/webm'] :
+      ['video/webm;codecs=vp8','video/webm;codecs=vp9','video/webm']]
   ]) {
     const type = types.find(candidate => recorder.isTypeSupported(candidate));
     if (type) formats.set(name,type);

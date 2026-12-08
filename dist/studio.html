@@ -17,6 +17,9 @@
 <main class="wrap">
 <section class="section studio" id="studio"><div class="section-heading"><p class="overline">THE STUDIO</p><h2>Let’s make a film.</h2><p>Add your media, shape the timeline, and export your film.</p></div><div class="workspace">
 <div class="setup"><label for="title">Project title</label><input id="title" maxlength="80" value="My little film" disabled>
+<p class="hint" id="save-status" role="status"></p>
+<div class="media-actions project-backup-actions"><button id="backup-project" class="button secondary small" type="button" disabled>Prepare project backup</button><a id="save-backup-file" class="button secondary small" hidden>Save backup file</a></div>
+<p class="hint" id="backup-status" role="status"></p>
 <label class="drop" id="drop" for="media"><span aria-hidden="true">⇧</span><strong>Add your photos and videos</strong><small>Browse files or drop them here</small></label><input class="visually-hidden" tabindex="-1" id="media" type="file" accept="image/*,video/*" multiple disabled>
 <label for="media-search">Find media</label><input id="media-search" type="search" placeholder="Search by name" disabled>
 <div class="media-folder-field"><label for="media-folder-filter">Folder</label><select id="media-folder-filter" disabled><option value="all">All folders</option><option value="unfiled">Unfiled</option></select></div>

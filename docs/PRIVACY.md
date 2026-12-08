@@ -1,0 +1,11 @@
+# Local editor privacy
+
+ClipMochi stores original files, edits, subtitles, audio settings and saved versions in IndexedDB on the current browser origin. Pending project title and direction text can also be held in local storage for recovery. These stores are separate across browser profiles and site addresses.
+
+The media analysis, caption, story and visual search paths in this build run on the device. AI workers may download libraries and model weights from their configured external hosts. The landing page and Studio can also request fonts. These network requests expose normal connection metadata to those hosts. The current code sends no project media, subtitle transcripts or search queries to those hosts for inference.
+
+A `.clipmochi` backup contains original files, edits, captions, and saved versions when available. Keep it with the same care as the source media. Backup files are local downloads and use no encryption by default. Importing one creates a new local project.
+
+The checked-in Sites manifest identifies the existing project and static directory. It contains no authentication credential. Keep credentials, private files and downloaded backups outside the repository. The GitHub test workflow uses generated sample images.
+
+My Projects can archive a cut for later restoration. Permanent per-project deletion and cloud privacy controls are planned. Clearing the site's browser storage removes its local projects and pending text. Export a backup before clearing the browser data.

@@ -1,0 +1,47 @@
+import {expect,it} from 'vitest';
+import {roughPlan,replaceShotSource} from '../../dist/creative-cuts.mjs';
+import {fadeThroughBlack,renderDimensions,supportedFormats} from '../../dist/export-settings.mjs';
+import {reviseCut} from '../../dist/cut-review.mjs';
+import {shotRate,sourceTime,animatedFraming} from '../../dist/shot-timing.mjs';
+import {transitionDuration} from '../../dist/shot-transitions.mjs';
+import {readSrt,subtitleFile} from '../../dist/subtitles.mjs';
+
+it('uses correct source time and continuous photo framing when splitting',() => {
+  expect(shotRate({})).toBe(1);
+  expect(sourceTime({start:2,rate:.5},3)).toBe(3.5);
+  const base = {photoMotion:'pan',length:2};
+  expect(animatedFraming({...base,length:1,motionEnd:.5},1))
+    .toEqual(animatedFraming({...base,length:1,motionStart:.5},0));
+});
+
+it('bounds short transitions and caps fades',() => {
+  expect(transitionDuration('wipe',{length:.2},{length:.4})).toBe(.1);
+  expect(transitionDuration('dissolve',undefined,{length:1})).toBe(0);
+  expect(fadeThroughBlack(0,1)).toBe(0);
+  expect(fadeThroughBlack(.5,1)).toBe(1);
+});
+
+it('sizes ratio-aware exports and skips unsupported codecs',() => {
+  expect(renderDimensions('wide',720)).toEqual([1280,720]);
+  expect(renderDimensions('tall',720)).toEqual([720,1280]);
+  const formats = supportedFormats({isTypeSupported:mime => mime.startsWith('video/webm')});
+  expect([...formats.keys()]).toEqual(['webm']);
+  expect(supportedFormats({isTypeSupported:() => true},false).get('webm')).toBe('video/webm;codecs=vp8');
+});
+
+it('does not remove starred footage while planning and preserves replacement duration',() => {
+  const items = Array.from({length:5},(_,i) => ({id:String(i),pinned:i === 0,score:i,file:{lastModified:i},
+    duration:8,highlight:4,isPhoto:false}));
+  expect(roughPlan(items,{prompt:'highlights',seconds:3}).map(shot => shot.id)).toContain('0');
+  expect(replaceShotSource({id:'0',length:2,rate:2,caption:'Title'},items[1]))
+    .toMatchObject({id:'1',length:2,rate:2,caption:'Title'});
+  expect(() => reviseCut('remove shot 1',[{id:'0',length:2}],new Map([['0',items[0]]])))
+    .toThrow(/Unstar/);
+});
+
+it('reads SRT and exports cues clipped to film length',() => {
+  const {cues} = readSrt('1\n00:00:00,500 --> 00:00:03,000\nHello\n');
+  const {content,count} = subtitleFile(cues,'vtt',2);
+  expect(count).toBe(1);
+  expect(content).toContain('00:00:00.500 --> 00:00:02.000');
+});

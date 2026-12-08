@@ -8,6 +8,8 @@
 .timeline-actions,.media-actions{display:flex;gap:6px;flex-wrap:wrap}
 .timeline-actions button{min-height:38px;padding:7px 10px;font-size:14px}
 .media-actions{flex-wrap:wrap;justify-content:flex-end}
+.project-backup-actions{justify-content:flex-start}
+#save-status:empty,#backup-status:empty{display:none}
 #timeline li.current-shot{border-bottom-color:#ad97da;background:#f8f3ff;border-radius:8px;padding-inline:7px}
 .studio-page{min-height:100vh;background:radial-gradient(ellipse 80% 460px at top,#efe4ff 0%,#fcfaff 90%)}
 .studio-page .studio{padding-top:clamp(32px,5vw,60px)}
