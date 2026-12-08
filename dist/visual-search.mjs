@@ -1,3 +1,5 @@
+import {mediaName} from './media-library.mjs';
+
 function sampleTimes(item) {
   if (item.isPhoto) return [0];
   const fractions = item.duration < 1 ? [.5] : [.1,.35,.65,.9];
@@ -112,7 +114,6 @@ export function connectVisualSearch({openVisual,seek,assets,onAdd,setBusy}) {
     const info = document.createElement('div');
     info.className = 'asset-info';
     const name = document.createElement('strong');
-    name.textContent = item.file.name;
     const time = document.createElement('small');
     time.textContent = item.isPhoto ? 'Photo' : displayTime(frame.time);
     info.append(name,time);
@@ -120,10 +121,17 @@ export function connectVisualSearch({openVisual,seek,assets,onAdd,setBusy}) {
     add.type = 'button';
     add.className = 'icon';
     add.textContent = '+';
-    add.setAttribute('aria-label','Add ' + item.file.name + (item.isPhoto ? '' : ' at ' + time.textContent) + ' to timeline');
     add.addEventListener('click',() => onAdd(item,frame.time));
     row.append(image,info,add);
+    setMatchName(row,item);
     results.append(row);
+  }
+
+  function setMatchName(row,item) {
+    row.querySelector('strong').textContent = mediaName(item);
+    const time = row.querySelector('small').textContent;
+    row.querySelector('button').setAttribute('aria-label','Add ' + mediaName(item) +
+      (item.isPhoto ? '' : ' at ' + time) + ' to timeline');
   }
 
   form.addEventListener('submit',async event => {
@@ -177,6 +185,10 @@ export function connectVisualSearch({openVisual,seek,assets,onAdd,setBusy}) {
       index.delete(id);
       Array.from(results.children).find(row => row.dataset.asset === id)?.remove();
       if (!results.children.length && status.textContent.startsWith('Closest visual matches')) status.textContent = '';
+    },
+    updateName(item) {
+      const row = Array.from(results.children).find(row => row.dataset.asset === item.id);
+      if (row) setMatchName(row,item);
     }
   };
 }

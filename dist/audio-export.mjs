@@ -1,4 +1,5 @@
 import {connectSpeech,prepareNarration,scheduleBackground} from './narration.mjs';
+import {shotAudioLevel} from './shot-audio.mjs';
 
 export async function renderAudioMix(shots,media,music,levels,narration) {
   const sampleRate = 44100;
@@ -22,7 +23,8 @@ export async function renderAudioMix(shots,media,music,levels,narration) {
     const start = at;
     at += shot.length;
     const asset = assets.get(shot.id);
-    if (asset.isPhoto || !levels.clip) continue;
+    const level = shotAudioLevel(shot);
+    if (asset.isPhoto || !levels.clip || !level) continue;
     if (!buffers.has(asset.id)) buffers.set(asset.id,await decode(asset.file));
     const buffer = buffers.get(asset.id);
     if (!buffer) {
@@ -32,7 +34,9 @@ export async function renderAudioMix(shots,media,music,levels,narration) {
     if (shot.start >= buffer.duration) continue;
     const source = graph.createBufferSource();
     source.buffer = buffer;
-    source.connect(clipGain);
+    const gain = graph.createGain();
+    gain.gain.value = level;
+    source.connect(gain).connect(clipGain);
     source.start(start,shot.start,Math.min(shot.length,buffer.duration-shot.start));
     sources++;
   }

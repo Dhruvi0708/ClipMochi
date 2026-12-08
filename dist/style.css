@@ -7,7 +7,7 @@
 #scrub{grid-column:1/-1;accent-color:var(--purple);padding:0;background:none;border:0}
 .timeline-actions,.media-actions{display:flex;gap:6px;flex-wrap:wrap}
 .timeline-actions button{min-height:38px;padding:7px 10px;font-size:14px}
-.media-actions{flex-wrap:nowrap}
+.media-actions{flex-wrap:wrap;justify-content:flex-end}
 #timeline li.current-shot{border-bottom-color:#ad97da;background:#f8f3ff;border-radius:8px;padding-inline:7px}
 .studio-page{min-height:100vh;background:radial-gradient(ellipse 80% 460px at top,#efe4ff 0%,#fcfaff 90%)}
 .studio-page .studio{padding-top:clamp(32px,5vw,60px)}
@@ -55,6 +55,24 @@
 .asset-info strong,.asset-info small{display:block;overflow-wrap:anywhere}
 .asset-info small{font-size:12px;color:var(--muted)}
 .media-actions .icon[aria-pressed=true]{background:#eadcff;color:#6342b4}
+.media-folder-field{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;font-size:.875rem}
+.media-details-button{padding-inline:7px;font-size:.875rem}
+#media-details{width:min(560px,calc(100% - 24px));max-height:calc(100% - 24px);border:1px solid var(--line);border-radius:16px;
+  color:var(--ink);background:var(--surface);padding:clamp(13px,4vw,20px)}
+#media-details::backdrop{background:#25183991}
+#media-details-form{display:grid;gap:10px}
+.media-dialog-header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.media-dialog-header h2{margin:0;font-size:clamp(1.4rem,5vw,1.85rem)}
+#source-preview{display:grid;place-items:center;background:#29223b;border-radius:10px;overflow:hidden}
+#source-preview img,#source-preview video{display:block;width:100%;max-height:42vh;object-fit:contain}
+#source-preview-status:empty{display:none}
+.media-details-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:.875rem;font-weight:700}
+.media-details-fields input{margin-top:4px}
+.original-media{overflow-wrap:anywhere}
+#original-media-name{font-weight:700}
+#media-details-form button[type=submit]{justify-self:start}
+.shot-mute{display:flex;align-items:center;gap:5px}
+.shot-mute input{width:auto}
 .storyboard-panel{margin:12px 0;padding:10px;border:1px solid var(--line);border-radius:12px;background:#fcf9ff}
 .storyboard-panel summary{cursor:pointer;font-weight:700}
 #storyboard-scenes{padding:0;margin:8px 0 0;list-style:none;display:grid;gap:6px;max-height:230px;overflow:auto}

@@ -1,3 +1,5 @@
+import {mediaName} from './media-library.mjs';
+
 export function connectShotTimeline({seek,reorder}) {
   const panel = document.getElementById('shot-strip');
   const zoom = document.getElementById('timeline-zoom');
@@ -30,9 +32,9 @@ export function connectShotTimeline({seek,reorder}) {
         tile.style.flexGrow = shot.length;
         tile.draggable = !disabled && shots.length > 1;
         tile.disabled = disabled;
-        tile.title = asset.file.name + ' · ' + shot.length.toFixed(2) + ' s';
+        tile.title = mediaName(asset) + ' · ' + shot.length.toFixed(2) + ' s';
         tile.setAttribute('aria-label','Shot ' + (index+1) + ', ' + tile.title);
-        tile.textContent = (index+1) + ' · ' + asset.file.name;
+        tile.textContent = (index+1) + ' · ' + mediaName(asset);
         tile.addEventListener('click',() => seek(index));
         tile.addEventListener('keydown',event => {
           if (!event.altKey || !['ArrowLeft','ArrowRight'].includes(event.key)) return;

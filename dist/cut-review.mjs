@@ -1,3 +1,5 @@
+import {shotAudioLevel} from './shot-audio.mjs';
+
 export function reviseCut(input,shots,assets,shotLimit = .15) {
   const command = input.trim().toLowerCase();
   if (!shots.length) throw new Error('Make a rough cut first.');
@@ -68,7 +70,8 @@ export function reviewCut(shots,captions,{clipVolume,musicVolume,withMusic,asset
   if (overlaps) notes.push(overlaps + ' subtitle cue(s) overlap. Check that the text is easy to read.');
   if (outside) notes.push(outside + ' subtitle cue(s) extend beyond the end of the cut.');
   if (fast) notes.push(fast + ' subtitle cue(s) display more than 23 characters per second.');
-  if (withMusic && clipVolume+musicVolume > 125 && shots.some(shot => !assets.get(shot.id)?.isPhoto)) {
+  if (withMusic && shots.some(shot =>
+    !assets.get(shot.id)?.isPhoto && clipVolume*shotAudioLevel(shot) + musicVolume > 125)) {
     notes.push('Clip audio and music are both set high. Preview the mix and lower either track if the sound distorts.');
   }
   return notes;

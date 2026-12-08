@@ -10,6 +10,8 @@ import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
 import {connectVisualSearch} from './visual-search.mjs';
 import {connectShotTimeline} from './shot-timeline.mjs';
 import {appearanceControls,drawShotImage} from './shot-appearance.mjs';
+import {connectMediaDetails,findDuplicateMedia,mediaName} from './media-library.mjs';
+import {shotAudioControls,shotAudioLevel} from './shot-audio.mjs';
 
 const byId = id => document.getElementById(id);
 const screen = byId('screen');
@@ -122,7 +124,6 @@ function controls() {
   byId('cancel-story').disabled = storyPlanning?.signal.aborted ?? false;
   byId('apply-story').disabled = busy;
   byId('story-duration').disabled = busy;
-  byId('media-search').disabled = busy || !media.length;
   byId('scrub').disabled = busy || !shots.length;
   byId('undo').disabled = busy || !undoStack.length;
   byId('redo').disabled = busy || !redoStack.length;
@@ -133,7 +134,8 @@ function controls() {
   byId('save-vtt').disabled = busy || !hasSubtitles;
   byId('import-captions').disabled = busy;
   byId('caption-language').disabled = busy;
-  byId('auto-captions').disabled = busy || !shots.some(shot => media.some(item => item.id === shot.id && !item.isPhoto));
+  const hasSourceAudio = shots.some(shotHasAudio);
+  byId('auto-captions').disabled = busy || !hasSourceAudio;
   byId('cancel-captions').hidden = !transcription;
   byId('cancel-captions').disabled = transcription?.signal.aborted ?? false;
   byId('burn-captions').disabled = busy;
@@ -143,14 +145,14 @@ function controls() {
   byId('export').disabled = busy || !shots.length;
   byId('export-thumbnail').disabled = busy || !shots.length;
   const usableMusic = soundtrack && Number(byId('music-volume').value) > 0;
-  const usableClipAudio = Number(byId('clip-volume').value) > 0 &&
-    shots.some(shot => media.some(item => item.id === shot.id && !item.isPhoto));
+  const usableClipAudio = Number(byId('clip-volume').value) > 0 && hasSourceAudio;
   const voice = voiceSettings();
   const usableVoice = voice.file && voice.start < duration && voice.volume > 0;
   byId('export-audio').disabled = busy || !shots.length || !(usableMusic || usableClipAudio || usableVoice);
   byId('record-voice').disabled = busy || !voiceFormat || !navigator.mediaDevices?.getUserMedia || playhead >= duration;
   byId('stop-voice').hidden = voiceRecorder?.state !== 'recording';
   for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #version-form input, #version-form button, #saved-versions button, #story-notes input, #remove-narration, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
+  byId('media-search').disabled = byId('media-folder-filter').disabled = busy || !media.length;
   visualSearch.controls(busy,media.length > 0);
   shotTimeline.controls(busy);
 }
@@ -235,7 +237,7 @@ function changedScene(previous,current) {
   }
   return difference / current.tones.length > 49;
 }
-async function analyze(file) {
+async function analyze(file,folder) {
   const isPhoto = file.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(file.name);
   const url = URL.createObjectURL(file);
   try {
@@ -281,16 +283,28 @@ async function analyze(file) {
     } else {
       thumbnail = makeThumbnail(visual,width,height);
     }
-    media.push({id:crypto.randomUUID(),file,url,isPhoto,duration,score,highlight,scene,width,height,thumbnail,pinned:false});
+    media.push({id:crypto.randomUUID(),file,url,isPhoto,duration,score,highlight,scene,width,height,thumbnail,folder,pinned:false});
   } catch (error) {
     URL.revokeObjectURL(url);
     throw error;
   }
 }
-const signature = file => [file.name,file.size,file.lastModified].join('|');
 const mediaSearch = byId('media-search');
 const visualSearch = connectVisualSearch({openVisual,seek,assets:() => media,onAdd:addMediaToTimeline,setBusy});
 const shotTimeline = connectShotTimeline({seek:seekShot,reorder:moveShot});
+const mediaDetails = connectMediaDetails((item,label,folder) => {
+  item.label = label === item.file.name ? '' : label;
+  item.folder = folder;
+  visualSearch.updateName(item);
+  render();
+  save();
+  (byId('media-details-' + item.id) ?? byId('media-folder-filter')).focus();
+  status('Saved details for ' + mediaName(item) + '.');
+});
+
+function shotHasAudio(shot) {
+  return shotAudioLevel(shot) > 0 && media.some(item => item.id === shot.id && !item.isPhoto);
+}
 
 function addMediaToTimeline(item,time) {
   rememberCut();
@@ -298,7 +312,7 @@ function addMediaToTimeline(item,time) {
   const source = item.isPhoto || time === undefined ? item : {...item,highlight:time,scene:undefined};
   shots.push(draftShot(source,presets[byId('style').value].seconds));
   update();
-  status('Added ' + item.file.name + ' to the timeline.');
+  status('Added ' + mediaName(item) + ' to the timeline.');
 }
 
 function mediaThumbnail(item) {
@@ -316,24 +330,32 @@ function fileSize(bytes) {
 }
 async function importFiles(files) {
   if (busy || !files.length) return;
+  const folder = mediaDetails.selectedFolder();
   setBusy(true);
-  const existing = new Set(media.map(item => signature(item.file)));
   const failed = [];
+  const duplicates = [];
   let added = 0;
   try {
     for (const file of files) {
-      const key = signature(file);
-      if (existing.has(key)) continue;
       status('Milo is checking ' + file.name + '…');
       try {
-        await analyze(file);
-        existing.add(key);
+        const existing = await findDuplicateMedia(file,media);
+        if (existing) {
+          duplicates.push(file.name + ' matches ' + mediaName(existing));
+          continue;
+        }
+        await analyze(file,folder);
         added++;
       } catch (error) {
         failed.push(file.name + ' (' + (error.message || 'could not decode') + ')');
       }
     }
-    status(failed.length ? 'Could not open ' + failed.join(', ') + '.' : added ? 'Media ready. Make a rough cut when you’re ready.' : 'These files are already in the project.');
+    status([
+      added ? 'Added ' + added + (added === 1 ? ' file.' : ' files.') : '',
+      duplicates.length ? 'Skipped ' + duplicates.length + (duplicates.length === 1 ? ' duplicate' : ' duplicates') +
+        ' (' + duplicates.slice(0,3).join(', ') + (duplicates.length > 3 ? ', …' : '') + ').' : '',
+      failed.length ? 'Could not open ' + failed.join(', ') + '.' : ''
+    ].filter(Boolean).join(' '));
     if (added) save();
   } finally {
     render();
@@ -429,37 +451,40 @@ function update() {
   save();
   requestFrame();
 }
-function render() {
+function renderLibrary() {
   const library = byId('library');
-  const timeline = byId('timeline');
   library.replaceChildren();
-  timeline.replaceChildren();
   const query = mediaSearch.value.trim().toLowerCase();
   for (const item of media) {
-    if (!item.file.name.toLowerCase().includes(query)) continue;
+    const label = mediaName(item);
+    if (!mediaDetails.inFolder(item) ||
+      !(label.toLowerCase().includes(query) || item.file.name.toLowerCase().includes(query))) continue;
     const row = document.createElement('li');
     const info = document.createElement('div');
     info.className = 'asset-info';
     const name = document.createElement('strong');
-    name.textContent = item.file.name;
+    name.textContent = label;
     const details = document.createElement('small');
     details.textContent = [item.isPhoto ? 'Photo' : item.duration.toFixed(1) + ' s',
-      item.width && item.height ? item.width + ' × ' + item.height : null,fileSize(item.file.size)]
+      item.width && item.height ? item.width + ' × ' + item.height : null,fileSize(item.file.size),item.folder]
       .filter(Boolean).join(' · ');
     const thumbnail = mediaThumbnail(item);
     if (thumbnail) row.append(thumbnail);
     info.append(name,details);
     const actions = document.createElement('div');
     actions.className = 'media-actions';
-    const pin = button(item.pinned ? '★' : '☆','Keep ' + item.file.name + ' in rough cuts',() => {
+    const pin = button(item.pinned ? '★' : '☆','Keep ' + label + ' in rough cuts',() => {
       item.pinned = !item.pinned;
       pin.textContent = item.pinned ? '★' : '☆';
       pin.setAttribute('aria-pressed',String(item.pinned));
       save();
     });
     pin.setAttribute('aria-pressed',String(Boolean(item.pinned)));
-    actions.append(pin,button('+','Add ' + item.file.name + ' to timeline',() => addMediaToTimeline(item)),
-      button('×','Remove ' + item.file.name,() => {
+    const edit = button('Details','Open media details for ' + label,() => mediaDetails.open(item));
+    edit.classList.add('media-details-button');
+    edit.id = 'media-details-' + item.id;
+    actions.append(edit,pin,button('+','Add ' + label + ' to timeline',() => addMediaToTimeline(item)),
+      button('×','Remove ' + label,() => {
         URL.revokeObjectURL(item.url);
         media = media.filter(asset => asset !== item);
         visualSearch.remove(item.id);
@@ -472,7 +497,14 @@ function render() {
     row.append(info,actions);
     library.append(row);
   }
-  const assets = new Map(media.map(item => [item.id,item]));
+  byId('media-filter-status').hidden = Boolean(!media.length || library.children.length);
+}
+function render() {
+  mediaDetails.updateFolders(media);
+  renderLibrary();
+  const timeline = byId('timeline');
+  timeline.replaceChildren();
+  const assets = editAssets();
   shotTimeline.render(shots,assets);
   for (const [index, shot] of shots.entries()) {
     const item = assets.get(shot.id);
@@ -480,12 +512,12 @@ function render() {
     const heading = document.createElement('div');
     heading.className = 'shot-head';
     const name = document.createElement('strong');
-    name.textContent = item.file.name;
+    name.textContent = mediaName(item);
     heading.append(name,button('▷','Preview shot ' + (index + 1),() => seekShot(index)));
     for (const [offset, symbol] of [[-1,'↑'],[1,'↓']]) {
       const next = index + offset;
       if (next < 0 || next >= shots.length) continue;
-      heading.append(button(symbol,'Move ' + item.file.name + (offset < 0 ? ' earlier' : ' later'),() => moveShot(index,next)));
+      heading.append(button(symbol,'Move ' + mediaName(item) + (offset < 0 ? ' earlier' : ' later'),() => moveShot(index,next)));
     }
     heading.append(button('×','Remove shot ' + (index+1),() => removeShot(index)));
     const inputs = document.createElement('div');
@@ -555,6 +587,14 @@ function render() {
     };
     row.append(heading,inputs,transforms,appearanceControls(shot,changeAppearance,true),
       appearanceControls(shot,changeAppearance,false));
+    if (!item.isPhoto) row.append(shotAudioControls(shot,(key,value) => {
+      rememberCut();
+      shot[key] = value;
+      byId('review-status').textContent = '';
+      byId('review-findings').replaceChildren();
+      controls();
+      save();
+    }));
     timeline.append(row);
   }
   if (!shots.length) {
@@ -586,7 +626,7 @@ function renderStoryboard() {
     title.textContent = index === 0 ? 'Opening shot' : index === shots.length-1 ? 'Closing shot' : 'Shot ' + (index+1);
     const name = document.createElement('span');
     name.className = 'hint';
-    name.textContent = item.file.name;
+    name.textContent = mediaName(item);
     const time = document.createElement('small');
     time.textContent = start.toFixed(2) + '–' + at.toFixed(2) + ' s';
     info.append(title,name,time);
@@ -605,7 +645,7 @@ function renderStoryNotes() {
   pane.replaceChildren();
   for (const asset of media) {
     const label = document.createElement('label');
-    label.textContent = asset.file.name;
+    label.textContent = mediaName(asset);
     const input = document.createElement('input');
     input.type = 'text';
     input.maxLength = 180;
@@ -626,7 +666,7 @@ function renderProposal() {
   for (const id of proposedStory ?? []) {
     const asset = media.find(item => item.id === id);
     const row = document.createElement('li');
-    row.textContent = asset.file.name + (asset.pinned ? ' · Must include' : '');
+    row.textContent = mediaName(asset) + (asset.pinned ? ' · Must include' : '');
     board.append(row);
   }
 }
@@ -1017,7 +1057,7 @@ async function playSequence(record) {
   const voice = voiceSettings();
   const cutDuration = durationOfCut();
   const useMusic = soundtrack && levels.music > 0;
-  const useClipAudio = levels.clip > 0 && shots.some(shot => !media.find(item => item.id === shot.id).isPhoto);
+  const useClipAudio = levels.clip > 0 && shots.some(shotHasAudio);
   const useVoice = voice.file && voice.volume > 0 && voice.start < cutDuration;
   const visuals = [];
   let audio;
@@ -1065,9 +1105,12 @@ async function playSequence(record) {
       visuals.push(visual);
       if (!item.isPhoto) {
         await seek(visual, shot.start);
-        if (clipGain) {
+        const level = shotAudioLevel(shot);
+        if (clipGain && level > 0) {
+          const sourceGain = audio.createGain();
+          sourceGain.gain.value = level;
           visual.muted = false;
-          audio.createMediaElementSource(visual).connect(clipGain);
+          audio.createMediaElementSource(visual).connect(sourceGain).connect(clipGain);
         }
       }
     }
@@ -1353,7 +1396,8 @@ addEventListener('pagehide',() => voiceStream?.getTracks().forEach(track => trac
 for (const option of byId('video-format').options) {
   if (option.value !== 'auto') option.disabled = !formats.has(option.value);
 }
-mediaSearch.addEventListener('input',render);
+mediaSearch.addEventListener('input',renderLibrary);
+byId('media-folder-filter').addEventListener('change',renderLibrary);
 byId('project-list-link').addEventListener('click',async event => {
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();

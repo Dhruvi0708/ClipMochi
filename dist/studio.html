@@ -18,8 +18,10 @@
 <section class="section studio" id="studio"><div class="section-heading"><p class="overline">THE STUDIO</p><h2>Let’s make a film.</h2><p>Add your media, shape the timeline, and export your film.</p></div><div class="workspace">
 <div class="setup"><label for="title">Project title</label><input id="title" maxlength="80" value="My little film" disabled>
 <label class="drop" id="drop" for="media"><span aria-hidden="true">⇧</span><strong>Add your photos and videos</strong><small>Browse files or drop them here</small></label><input class="visually-hidden" tabindex="-1" id="media" type="file" accept="image/*,video/*" multiple disabled>
-<label for="media-search">Find media</label><input id="media-search" type="search" placeholder="Search by filename" disabled>
+<label for="media-search">Find media</label><input id="media-search" type="search" placeholder="Search by name" disabled>
+<div class="media-folder-field"><label for="media-folder-filter">Folder</label><select id="media-folder-filter" disabled><option value="all">All folders</option><option value="unfiled">Unfiled</option></select></div>
 <ul id="library" aria-label="Imported media"></ul>
+<p class="hint" id="media-filter-status" role="status" hidden>No media match these filters.</p>
 <p class="hint">Star a clip to keep it in highlight cuts.</p>
 <details class="visual-search" id="visual-search">
   <summary>Search inside your footage</summary>
@@ -169,6 +171,20 @@
 </div></section>
 </main>
 <footer class="wrap"><a class="brand" href="./"><span class="logo" aria-hidden="true">▶</span>Clip<span>Mochi</span></a><span>Little clips. Big stories.</span></footer>
+<dialog id="media-details" aria-labelledby="media-details-title">
+  <form id="media-details-form">
+    <div class="media-dialog-header"><h2 id="media-details-title">Media details</h2><button class="icon" id="close-media-details" type="button" aria-label="Close media details" autofocus>×</button></div>
+    <div id="source-preview"></div>
+    <p class="hint" id="source-preview-status" role="status"></p>
+    <div class="media-details-fields">
+      <label>Display name<input type="text" id="media-label" maxlength="255"></label>
+      <label>Folder<input type="text" id="media-item-folder" list="media-folder-names" maxlength="60" placeholder="Unfiled"></label>
+      <datalist id="media-folder-names"></datalist>
+    </div>
+    <p class="hint original-media">Original file <span id="original-media-name"></span></p>
+    <button class="button primary small" type="submit">Save media details</button>
+  </form>
+</dialog>
 </body></html>
 
 

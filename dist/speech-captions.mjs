@@ -1,3 +1,5 @@
+import {shotAudioLevel} from './shot-audio.mjs';
+
 const sampleRate = 16000;
 
 export async function collectSpeech(shots,media,signal,progress) {
@@ -15,7 +17,7 @@ export async function collectSpeech(shots,media,signal,progress) {
     const item = assets.get(shot.id);
     const at = Math.round(seconds*sampleRate);
     seconds += shot.length;
-    if (item.isPhoto) continue;
+    if (item.isPhoto || !shotAudioLevel(shot)) continue;
     progress('Reading audio from shot ' + (index+1) + ' of ' + shots.length + '…');
     if (item !== previous) {
       previous = item;

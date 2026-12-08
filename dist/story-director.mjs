@@ -1,3 +1,5 @@
+import {mediaName} from './media-library.mjs';
+
 export function storyCandidates(media,shots,captions) {
   const transcript = new Map();
   let at = 0;
@@ -16,7 +18,7 @@ export function storyCandidates(media,shots,captions) {
       Number(Boolean(b.storyNote))-Number(Boolean(a.storyNote)) ||
       (b.score ?? 0)-(a.score ?? 0)).slice(0,30).sort((a,b) => chronological.indexOf(a)-chronological.indexOf(b));
   return shortlist.map((asset,index) => ({
-    id:asset.id,number:index+1,name:asset.file.name,kind:asset.isPhoto ? 'photo' : 'video',
+    id:asset.id,number:index+1,name:mediaName(asset),kind:asset.isPhoto ? 'photo' : 'video',
     seconds:asset.isPhoto ? 0 : Math.round(asset.duration*10)/10,
     pinned:Boolean(asset.pinned),
     note:asset.storyNote?.trim() || '',
