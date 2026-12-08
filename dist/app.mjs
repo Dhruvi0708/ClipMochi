@@ -7,6 +7,7 @@ import {readProject,saveProject,saveVersion,projectVersions,restoreVersion} from
 import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,videoBitrate} from './export-settings.mjs';
 import {readSrt,subtitleFile,subtitlesAt} from './subtitles.mjs';
 import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
+import {connectVisualSearch} from './visual-search.mjs';
 
 const byId = id => document.getElementById(id);
 const screen = byId('screen');
@@ -147,6 +148,7 @@ function controls() {
   byId('record-voice').disabled = busy || !voiceFormat || !navigator.mediaDevices?.getUserMedia || playhead >= duration;
   byId('stop-voice').hidden = voiceRecorder?.state !== 'recording';
   for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #version-form input, #version-form button, #saved-versions button, #story-notes input, #remove-narration, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
+  visualSearch.controls(busy,media.length > 0);
 }
 function setBusy(value) {
   busy = value;
@@ -283,6 +285,17 @@ async function analyze(file) {
 }
 const signature = file => [file.name,file.size,file.lastModified].join('|');
 const mediaSearch = byId('media-search');
+const visualSearch = connectVisualSearch({openVisual,seek,assets:() => media,onAdd:addMediaToTimeline,setBusy});
+
+function addMediaToTimeline(item,time) {
+  rememberCut();
+  playhead = durationOfCut();
+  const source = item.isPhoto || time === undefined ? item : {...item,highlight:time,scene:undefined};
+  shots.push(draftShot(source,presets[byId('style').value].seconds));
+  update();
+  status('Added ' + item.file.name + ' to the timeline.');
+}
+
 function mediaThumbnail(item) {
   if (!item.thumbnail && !item.isPhoto) return undefined;
   const image = document.createElement('img');
@@ -435,21 +448,17 @@ function render() {
       save();
     });
     pin.setAttribute('aria-pressed',String(Boolean(item.pinned)));
-    actions.append(pin,button('+','Add ' + item.file.name + ' to timeline',() => {
-      rememberCut();
-      playhead = durationOfCut();
-      shots.push(draftShot(item,presets[byId('style').value].seconds));
-      update();
-      status('Added ' + item.file.name + ' to the timeline.');
-    }),button('×','Remove ' + item.file.name,() => {
-      URL.revokeObjectURL(item.url);
-      media = media.filter(asset => asset !== item);
-      if (proposedStory?.includes(item.id)) { proposedStory = undefined; renderProposal(); }
-      shots = shots.filter(shot => shot.id !== item.id);
-      undoStack.length = 0;
-      redoStack.length = 0;
-      update();
-    }));
+    actions.append(pin,button('+','Add ' + item.file.name + ' to timeline',() => addMediaToTimeline(item)),
+      button('×','Remove ' + item.file.name,() => {
+        URL.revokeObjectURL(item.url);
+        media = media.filter(asset => asset !== item);
+        visualSearch.remove(item.id);
+        if (proposedStory?.includes(item.id)) { proposedStory = undefined; renderProposal(); }
+        shots = shots.filter(shot => shot.id !== item.id);
+        undoStack.length = 0;
+        redoStack.length = 0;
+        update();
+      }));
     row.append(info,actions);
     library.append(row);
   }

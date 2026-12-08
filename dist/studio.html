@@ -21,6 +21,20 @@
 <label for="media-search">Find media</label><input id="media-search" type="search" placeholder="Search by filename" disabled>
 <ul id="library" aria-label="Imported media"></ul>
 <p class="hint">Star a clip to keep it in highlight cuts.</p>
+<details class="visual-search" id="visual-search">
+  <summary>Search inside your footage</summary>
+  <form id="visual-search-form">
+    <label for="visual-query">What do you want to find?</label>
+    <input id="visual-query" type="search" maxlength="160" placeholder="Try “a dog running on the beach”" required disabled>
+    <div class="visual-actions">
+      <button class="button secondary small" id="visual-submit" type="submit" disabled>Find scenes</button>
+      <button class="button secondary small" id="visual-cancel" type="button" hidden>Cancel search</button>
+    </div>
+  </form>
+  <p class="hint">Uses your photos and sampled video frames. The search runs on this device after the first model download.</p>
+  <p class="hint" id="visual-status" role="status"></p>
+  <ul id="visual-results" aria-label="Matching scenes"></ul>
+</details>
 <label for="prompt">Direction for Milo</label><textarea id="prompt" rows="2" placeholder="Try “make it quick and fade out” or “put photos last”" disabled></textarea>
 <div class="fields"><div><label for="style">Style</label><select id="style" disabled><option value="memory">Memory Film</option><option value="cinematic">Cinematic</option><option value="energetic">Energetic</option><option value="aesthetic">Aesthetic</option><option value="travel">Travel Vlog</option><option value="professional">Professional</option><option value="celebration">Celebration</option><option value="devotional">Devotional</option><option value="vintage">Vintage</option></select></div><div><label for="ratio">Frame</label><select id="ratio" disabled><option value="wide">16:9 Landscape</option><option value="tall">9:16 Portrait</option><option value="square">1:1 Square</option><option value="portrait">4:5 Portrait</option><option value="classic">4:3 Classic</option><option value="cinema">21:9 Widescreen</option></select></div></div>
 <button class="button primary" id="cut" disabled>✦ Make a rough cut</button>
