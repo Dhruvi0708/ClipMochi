@@ -86,7 +86,7 @@ function requested(request) {
 async function transaction(mode,work,withVersions = false) {
   const db = await openDatabase();
   const names = withVersions ? ['projects','summaries','versions'] : ['projects','summaries'];
-  const txn = db.transaction(names,mode);
+  const txn = mode === 'readwrite' ? db.transaction(names,mode,{durability:'strict'}) : db.transaction(names,mode);
   const done = new Promise((resolve,reject) => {
     txn.oncomplete = resolve;
     txn.onabort = () => reject(txn.error ?? new Error('The project update was cancelled.'));

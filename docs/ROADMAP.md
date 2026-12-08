@@ -14,17 +14,17 @@ Baseline `c8a0598` is preserved on the GitHub branch `codex/baseline-c8a0598`.
 - [x] Add portable backup import and export with original files and named versions.
 - [x] Surface save state, storage failures, unsupported imports and local-only failure codes.
 - [x] Add Vitest and Playwright regression coverage and configure GitHub Actions to run it.
-- [ ] Centralize all document state and move meaningful media, caption, audio and project mutations to undoable commands. Existing history covers shot edits.
-- [ ] Extend crash recovery beyond pending title and direction changes. The editor can reopen a successfully committed project and import an exported backup.
-- [ ] Evaluate separate binary asset storage and transaction size on large projects. The current store retains originals inside snapshots.
-- [ ] Extend the schema with tracks, clip positions, keyframes and related migrations as the composition model is implemented.
-- [ ] Approve and verify a deployment cutover when the bundled build and any layout migration are ready.
+- [x] Route current Studio edits through a single project history. Timeline, media, caption, audio and project settings support undo and redo within the editing session.
+- [x] Recover pending document edits after an interrupted save when their source files are already committed. Request strict durability for IndexedDB writes.
+- [x] Measure the save, reopen and backup workflow with a 32 MiB source across Chromium, Firefox and WebKit, and evaluate separate binary storage.
 
-The first regression gate covers importing supported files, editing a timeline, saving, closing and reopening, exporting and restoring a backup. The milestone stays open while persistence and command coverage are expanded.
+The local foundation is ready for review. Newly imported and recorded media become recoverable after IndexedDB commits them. A separate asset store can reduce snapshot write amplification, but it needs a migration and asset-retention policy for named versions and project copies. The review branch keeps the existing storage layout.
+
+Deployment cutover is a separate approval. The current static Site still uses its existing release configuration.
 
 ## Remaining milestones in implementation order
 
-1. **Professional editing engine** — Model multitrack composition, then add track controls, keyframes, overlays, masks, reverse and speed ramps, and proxy previews.
+1. **Professional editing engine** — Migrate the current timeline to a track, clip-position and keyframe schema alongside the real compositor. Then add track controls, overlays, masks, reverse and speed ramps, and proxy previews.
 2. **Intelligent footage understanding** — Isolate sampling and quality analysis. Add blur and shake analysis, perceptual near-duplicates and actionable review.
 3. **Milo AI Director** — Add guided creation, validated edit proposals, previews, confirmation, and undo.
 4. **Creative intelligence** — Extend the Emotion Curve and alternate cuts. Add timestamp-based Memory Reconstruction, reference-style analysis, Smart B-roll and opt-in preferences.

@@ -175,6 +175,10 @@ export function connectVisualSearch({openVisual,seek,assets,onAdd,setBusy}) {
   });
 
   return {
+    clearResults() {
+      results.replaceChildren();
+      status.textContent = '';
+    },
     controls(busy,hasMedia) {
       query.disabled = submit.disabled = busy || !hasMedia;
       cancel.hidden = !job;

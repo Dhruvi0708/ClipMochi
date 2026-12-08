@@ -1,6 +1,6 @@
 # Local editor privacy
 
-ClipMochi stores original files, edits, subtitles, audio settings and saved versions in IndexedDB on the current browser origin. Pending project title and direction text can also be held in local storage for recovery. These stores are separate across browser profiles and site addresses.
+ClipMochi stores original files, edits, subtitles, audio settings and saved versions in IndexedDB on the current browser origin. Pending timeline, media metadata, titles, subtitles, and settings edits can also be held in local storage for recovery. The journal references saved sources by ID and contains no original file bytes. These stores are separate across browser profiles and site addresses.
 
 The media analysis, caption, story and visual search paths in this build run on the device. AI workers may download libraries and model weights from their configured external hosts. The landing page and Studio can also request fonts. These network requests expose normal connection metadata to those hosts. The current code sends no project media, subtitle transcripts or search queries to those hosts for inference.
 

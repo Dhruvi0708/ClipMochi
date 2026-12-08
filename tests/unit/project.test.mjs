@@ -1,6 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {createBackup,readBackup} from '../../dist/project/backup.mjs';
-import {createCutHistory} from '../../dist/project/cut-history.mjs';
+import {createEditorHistory} from '../../dist/project/editor-history.mjs';
+import {createProjectRecovery} from '../../dist/project/project-recovery.mjs';
 import {projectSchemaVersion,readSnapshot,storageMessage} from '../../dist/project/schema.mjs';
 import {createTextRecovery} from '../../dist/project/text-recovery.mjs';
 import {packStorageFiles,restoreStorageFiles} from '../../dist/project/storage-files.mjs';
@@ -83,17 +84,51 @@ describe('project storage schema and backups',() => {
 });
 
 describe('cut history and text recovery',() => {
-  it('isolates nested edits and clears redo after a new edit',() => {
-    const history = createCutHistory(2);
-    const shot = {id:'asset',titleStyle:{size:'large'}};
-    history.record([shot],1);
-    shot.titleStyle.size = 'small';
-    expect(history.move('undo',[shot],2)).toEqual({shots:[{id:'asset',titleStyle:{size:'large'}}],playhead:1});
+  it('undoes document edits while sharing immutable source files',() => {
+    const history = createEditorHistory(2);
+    const snapshot = project();
+    snapshot.shots[0].titleStyle = {size:'large'};
+    history.commit(snapshot,1);
+    snapshot.shots[0].titleStyle.size = 'small';
+    snapshot.captions[0].text = 'Changed';
+    history.commit(snapshot,2);
+    const prior = history.move('undo',3);
+    expect(prior.playhead).toBe(1);
+    expect(prior.project.shots[0].titleStyle.size).toBe('large');
+    expect(prior.project.captions[0].text).toBe('Welcome');
+    expect(prior.project.media[0].file).toBe(snapshot.media[0].file);
     expect(history.canRedo).toBe(true);
-    history.record([shot],2);
+    prior.project.output.transition = 'cut';
+    history.commit(prior.project,2);
     expect(history.canRedo).toBe(false);
-    history.clear();
-    expect(history.canUndo).toBe(false);
+    expect(history.move('undo',2).project.output.transition).toBe('wipe');
+  });
+
+  it('recovers saved-source timeline, subtitle and audio-setting edits at the matching revision',() => {
+    let value;
+    const storage = () => ({getItem:() => value,setItem:(_key,json) => { value = json; },removeItem:() => { value = null; }});
+    const original = project();
+    const edited = {...original,shots:[{...original.shots[0],length:1}],
+      captions:[{start:0,end:.8,text:'Recovered caption'}],output:{'music-volume':'30'}};
+    createProjectRecovery('project',storage).stage(original,edited,5);
+    const next = createProjectRecovery('project',storage);
+    expect(next.recover(original,6)).toBeUndefined();
+    const recovered = next.recover(original,5);
+    expect(recovered.shots[0].length).toBe(1);
+    expect(recovered.captions[0].text).toBe('Recovered caption');
+    expect(recovered.music).toBe(original.music);
+    expect(recovered.output['music-volume']).toBe('30');
+    next.committed(recovered,6);
+    expect(value).toBeNull();
+  });
+
+  it('keeps unsaved binary sources out of the recovery journal',() => {
+    const original = project();
+    let attempts = 0;
+    const manager = createProjectRecovery('project',() => ({setItem:() => { attempts++; }}));
+    const newAudio = {...original,music:new File(['new source'],'new.wav')};
+    manager.stage(original,newAudio,2);
+    expect(attempts).toBe(0);
   });
 
   it('recovers only text based on the current saved value',() => {

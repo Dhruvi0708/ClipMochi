@@ -1,5 +1,7 @@
-import {readFile} from 'node:fs/promises';
+import {readFile,writeFile} from 'node:fs/promises';
+import {randomBytes} from 'node:crypto';
 import {expect,test} from '@playwright/test';
+import {readBackup} from '../../dist/project/backup.mjs';
 
 async function photo(page,name,color) {
   const data = await page.evaluate(fill => {
@@ -148,4 +150,88 @@ test('rejects a stale tab write and lets a storage failure fall back to backup',
   await expect(page.locator('#save-status')).toContainText('Browser storage is full');
   const backup = await downloadBackup(page);
   expect(backup.name).toBe('Rescue this edit.clipmochi');
+});
+
+test('undoes and redoes media removal, subtitles and audio settings',async ({page}) => {
+  await studioProject(page,'Undo project');
+  await addPhoto(page,'Spring.png','#ea90bb');
+  await page.getByRole('button',{name:'Remove Spring.png',exact:true}).click();
+  await expect(page.locator('#timeline > li')).toHaveCount(0);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(page.locator('#timeline > li')).toHaveCount(1);
+  await expect(page.getByRole('button',{name:'Add Spring.png to timeline',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'Redo',exact:true}).click();
+  await expect(page.locator('#timeline > li')).toHaveCount(0);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+
+  await page.getByRole('button',{name:'Add at playhead',exact:true}).click();
+  const subtitle = page.getByLabel('Subtitle text',{exact:true});
+  await subtitle.fill('First flowers');
+  await subtitle.press('Tab');
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(subtitle).toHaveValue('');
+  await page.getByRole('button',{name:'Redo',exact:true}).click();
+  await expect(subtitle).toHaveValue('First flowers');
+
+  await page.locator('#music-volume').press('End');
+  await expect(page.locator('#music-volume')).toHaveValue('100');
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(page.locator('#music-volume')).toHaveValue('25');
+  await page.getByRole('button',{name:'Redo',exact:true}).click();
+  await expect(page.locator('#music-volume')).toHaveValue('100');
+});
+
+test('recovers timeline, subtitle and mix edits after an interrupted write',async ({page,context}) => {
+  await studioProject(page,'Interrupted project');
+  await addPhoto(page,'Garden.png','#a2cf96');
+  const url = page.url();
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => { throw new DOMException('Simulated save interruption','QuotaExceededError'); };
+  });
+  const length = page.getByRole('spinbutton',{name:'Length (s)',exact:true});
+  await length.fill('1.4');
+  await length.press('Tab');
+  await page.getByRole('button',{name:'Add at playhead',exact:true}).click();
+  const subtitle = page.getByLabel('Subtitle text',{exact:true});
+  await subtitle.fill('Recovered garden scene');
+  await subtitle.press('Tab');
+  await page.locator('#music-volume').press('End');
+  await expect(page.locator('#save-status')).toContainText('Browser storage is full');
+  await page.close();
+  const reopened = await context.newPage();
+  await reopened.goto(url);
+  await expect(reopened.locator('#status')).toHaveText('Recovered unsaved project edits.');
+  await expect(reopened.getByRole('spinbutton',{name:'Length (s)',exact:true})).toHaveValue('1.4');
+  await expect(reopened.getByLabel('Subtitle text',{exact:true})).toHaveValue('Recovered garden scene');
+  await expect(reopened.locator('#music-volume')).toHaveValue('100');
+  await expect(reopened.locator('#save-status')).toHaveText('Saved on this device.');
+});
+
+test('persists and backs up a 32 MiB original',async ({page,browserName},info) => {
+  test.setTimeout(90000);
+  await studioProject(page,'Storage evaluation');
+  const source = await photo(page,'Large.png','#afa1ff');
+  const size = 32*1024*1024;
+  const bytes = Buffer.concat([source.buffer,randomBytes(size-source.buffer.length)]);
+  const path = info.outputPath(source.name);
+  await writeFile(path,bytes);
+  const started = performance.now();
+  await page.locator('#media').setInputFiles(path);
+  await page.getByRole('button',{name:'Add Large.png to timeline',exact:true}).click({timeout:30000});
+  await expect(page.locator('#save-status')).toHaveText('Saved on this device.',{timeout:30000});
+  const saved = performance.now();
+  await page.reload();
+  await expect(page.locator('#timeline > li')).toHaveCount(1,{timeout:20000});
+  const reopened = performance.now();
+  const title = page.getByLabel('Project title',{exact:true});
+  await title.fill('Storage evaluation edited');
+  await title.press('Tab');
+  await expect(page.locator('#save-status')).toHaveText('Saved on this device.',{timeout:30000});
+  const edited = performance.now();
+  const backup = await downloadBackup(page);
+  const packed = await readBackup(new Blob([backup.bytes]));
+  const file = packed.project.media[0].file;
+  expect(file.size).toBe(size);
+  expect(Buffer.from(await file.slice(-32).arrayBuffer())).toEqual(bytes.subarray(-32));
+  console.log(`${browserName} 32 MiB: import + save ${Math.round(saved-started)} ms, reopen ${Math.round(reopened-saved)} ms, metadata edit ${Math.round(edited-reopened)} ms, backup ${Math.round(performance.now()-edited)} ms`);
 });

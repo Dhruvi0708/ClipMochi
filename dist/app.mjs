@@ -19,7 +19,8 @@ import {textStyleControls,drawTitle,drawSubtitles} from './editor-text.mjs';
 import {connectEmotionCurve,energyAt} from './emotion-curve.mjs';
 import {alternateCuts,draftShot,paceLengths,roughPlan,replacementOptions,replaceShotSource} from './creative-cuts.mjs';
 import {compareCuts} from './version-compare.mjs';
-import {createCutHistory} from './project/cut-history.mjs';
+import {createEditorHistory} from './project/editor-history.mjs';
+import {createProjectRecovery} from './project/project-recovery.mjs';
 import {prepareBackup} from './project/backup.mjs';
 import {storageMessage} from './project/schema.mjs';
 import {createTextRecovery} from './project/text-recovery.mjs';
@@ -49,7 +50,7 @@ let proposedStory;
 let replacementTarget;
 let showSubtitles = true;
 let subtitleStyle = {};
-const cutHistory = createCutHistory();
+const editHistory = createEditorHistory();
 let playhead = 0;
 let previewRequest = 0;
 let paintedRequest = 0;
@@ -60,9 +61,11 @@ let persistence = Promise.resolve();
 let textSaveTimer;
 const projectId = new URL(location.href).searchParams.get('project') || 'current';
 const textRecovery = createTextRecovery(projectId);
+const projectRecovery = createProjectRecovery(projectId);
 let projectRevision = 0;
 let storageReady = false;
-let savedText = [];
+let archivedProject = false;
+let committedProject;
 let saveSequence = 0;
 const status = message => { byId('status').textContent = message; };
 const fields = ['title', 'prompt', 'style', 'ratio'];
@@ -90,18 +93,25 @@ function projectSnapshot() {
   };
 }
 function save() {
+  persistProject(true);
+}
+function persistProject(record) {
   byId('version-comparison').hidden = true;
   clearTimeout(textSaveTimer);
   textSaveTimer = undefined;
-  if (!storageReady) return;
   const snapshot = projectSnapshot();
+  if (record) editHistory.commit(snapshot,playhead);
+  controls();
+  if (!storageReady || archivedProject) return;
   const sequence = ++saveSequence;
+  projectRecovery.stage(committedProject,snapshot,projectRevision);
   const indicator = byId('save-status');
   if (indicator.textContent !== 'Saving locally…') indicator.textContent = 'Saving locally…';
   persistence = persistence.then(async () => {
     projectRevision = await saveProject(projectId,snapshot,projectRevision);
-    savedText = snapshot.values.slice(0,2);
-    textRecovery.committed(savedText);
+    committedProject = snapshot;
+    projectRecovery.committed(snapshot,projectRevision,sequence !== saveSequence ? projectSnapshot() : undefined);
+    textRecovery.committed(snapshot.values.slice(0,2));
     if (sequence === saveSequence) indicator.textContent = 'Saved on this device.';
   }).catch(error => {
     if (sequence === saveSequence) {
@@ -164,8 +174,8 @@ function controls() {
   byId('create-alternate').disabled = busy || !media.length;
   byId('alternate-style').disabled = busy;
   byId('scrub').disabled = busy || !shots.length;
-  byId('undo').disabled = busy || !cutHistory.canUndo;
-  byId('redo').disabled = busy || !cutHistory.canRedo;
+  byId('undo').disabled = busy || (!editHistory.canUndo && textSaveTimer === undefined);
+  byId('redo').disabled = busy || !editHistory.canRedo || textSaveTimer !== undefined;
   byId('backup-project').disabled = busy;
   const duration = durationOfCut();
   byId('add-caption').disabled = busy || playhead >= duration;
@@ -358,7 +368,6 @@ function shotHasAudio(shot) {
 }
 
 function addMediaToTimeline(item,time) {
-  rememberCut();
   playhead = durationOfCut();
   const source = item.isPhoto || time === undefined ? item : {...item,highlight:time,scene:undefined};
   shots.push(draftShot(source,presets[byId('style').value].seconds));
@@ -458,25 +467,27 @@ function seekShot(index) {
   const start = shots.slice(0,index).reduce((total,shot) => total+shot.length,0);
   setPlayhead(start + shots[index].length/2);
 }
-function rememberCut() {
-  cutHistory.record(shots,playhead);
-}
-function restoreCut(direction) {
-  const previous = cutHistory.move(direction,shots,playhead);
+function restoreEdit(direction) {
+  flushPendingText();
+  const previous = editHistory.move(direction,playhead);
   if (!previous) return;
-  shots = previous.shots;
+  loadProjectState(previous.project);
   playhead = previous.playhead;
-  update();
+  byId('review-status').textContent = '';
+  byId('review-findings').replaceChildren();
+  renderSubtitles();
+  render();
+  persistProject(false);
+  requestFrame();
+  status(direction === 'undo' ? 'Edit undone.' : 'Edit redone.');
 }
 function moveShot(index,next) {
   if (busy || index === next || next < 0 || next >= shots.length) return;
-  rememberCut();
   const [shot] = shots.splice(index,1);
   shots.splice(next,0,shot);
   update();
 }
 function removeShot(index) {
-  rememberCut();
   shots.splice(index,1);
   update();
 }
@@ -484,7 +495,6 @@ function splitAtPlayhead() {
   const selected = shotAt(playhead);
   if (!selected || selected.offset < .15 || selected.shot.length - selected.offset < .15) return;
   const {shot,index,offset} = selected;
-  rememberCut();
   const photo = media.find(item => item.id === shot.id).isPhoto;
   const first = {...shot,length:offset};
   const second = {...shot,start:photo ? 0 : sourceTime(shot,offset),length:shot.length-offset};
@@ -545,7 +555,6 @@ function renderLibrary() {
         visualSearch.remove(item.id);
         if (proposedStory?.includes(item.id)) { proposedStory = undefined; renderProposal(); }
         shots = shots.filter(shot => shot.id !== item.id);
-        cutHistory.clear();
         update();
       }));
     row.append(info,actions);
@@ -596,7 +605,6 @@ function render() {
           input.value = Number(shot[key].toFixed(2));
           return;
         }
-        rememberCut();
         if (key === 'caption') shot.caption = input.value;
         else if (key === 'start') {
           shot.start = Math.min(Number(input.max),Math.max(0,input.valueAsNumber));
@@ -617,24 +625,20 @@ function render() {
     for (const [value,label] of [['contain','Fit'],['cover','Fill frame']]) fit.add(new Option(label,value));
     fit.value = shot.fit ?? 'contain';
     fit.addEventListener('change',() => {
-      rememberCut();
       shot.fit = fit.value;
       update();
     });
     framing.append(fit);
     const flip = button('Flip','Flip shot ' + (index+1) + ' horizontally',() => {
-      rememberCut();
       shot.flip = !shot.flip;
       update();
     });
     flip.setAttribute('aria-pressed',String(Boolean(shot.flip)));
     transforms.append(framing,button('Rotate','Rotate shot ' + (index+1) + ' clockwise',() => {
-      rememberCut();
       shot.rotation = ((shot.rotation ?? 0)+90)%360;
       update();
     }),flip);
     const changeAppearance = (key,value) => {
-      rememberCut();
       shot[key] = value;
       if (key === 'photoMotion') {
         shot.motionStart = 0;
@@ -653,7 +657,6 @@ function render() {
         changeAppearance('photoMotion',value);
         return;
       }
-      rememberCut();
       shot.length *= shotRate(shot)/value;
       shot.rate = value;
       playhead = shots.slice(0,index).reduce((total,entry) => total+entry.length,0) + shot.length/2;
@@ -665,7 +668,6 @@ function render() {
       appearanceControls(shot,changeAppearance,false),textStyleControls(shot.titleStyle,
         (key,value) => changeAppearance('titleStyle',{...shot.titleStyle,[key]:value}),true));
     if (!item.isPhoto) row.append(shotAudioControls(shot,(key,value) => {
-      rememberCut();
       shot[key] = value;
       byId('review-status').textContent = '';
       byId('review-findings').replaceChildren();
@@ -766,7 +768,6 @@ function suggestReplacement() {
     const use = button('Use shot','Replace with ' + mediaName(item),() => {
       const current = shotAt(playhead);
       if (busy || current?.shot !== selection.shot || current.index !== selection.index || !media.includes(item)) return;
-      rememberCut();
       shots[selection.index] = replaceShotSource(selection.shot,item);
       update();
       byId('replacement-status').textContent = 'Replaced shot ' + (selection.index+1) + ' with ' + mediaName(item) + '.' +
@@ -792,10 +793,11 @@ function renderStoryNotes() {
     input.maxLength = 180;
     input.value = asset.storyNote ?? '';
     input.placeholder = 'What happens in this clip?';
-    input.addEventListener('change',() => {
+    input.addEventListener('input',() => {
       asset.storyNote = input.value;
-      save();
+      queueTextSave();
     });
+    input.addEventListener('change',flushPendingText);
     label.append(input);
     pane.append(label);
   }
@@ -842,7 +844,6 @@ function applyStory() {
   if (busy || !proposedStory?.length) return;
   const selected = proposedStory.map(id => media.find(asset => asset.id === id)).filter(Boolean);
   if (!selected.length) return;
-  rememberCut();
   const target = storyLength();
   const points = activeCurve();
   const lengths = paceLengths(selected.length,target/selected.length,points,target);
@@ -863,7 +864,6 @@ function applyStory() {
 }
 
 function makeCut() {
-  rememberCut();
   playhead = 0;
   shots = roughPlan(media,{prompt:byId('prompt').value,seconds:presets[byId('style').value].seconds,points:activeCurve()});
   update();
@@ -893,10 +893,10 @@ function renderSubtitles() {
         input.addEventListener('input',() => {
           cue.text = input.value;
           cue.generated = false;
+          queueTextSave();
           requestFrame();
-          controls();
         });
-        input.addEventListener('change',save);
+        input.addEventListener('change',flushPendingText);
         row.append(button('×','Remove subtitle ' + (index+1),() => {
           captions.splice(index,1);
           renderSubtitles();
@@ -1438,7 +1438,6 @@ byId('snap-beats').addEventListener('click',() => {
     byId('beat-status').textContent = 'No cuts can move to a nearby beat within the current trims.';
     return;
   }
-  rememberCut();
   shots = aligned;
   update();
   byId('beat-status').textContent = 'Snapped '+moved+' '+(moved === 1 ? 'cut' : 'cuts')+' to nearby beats. Film length is unchanged.';
@@ -1574,8 +1573,8 @@ byId('alternate-form').addEventListener('submit',async event => {
 });
 byId('scrub').addEventListener('input',event => setPlayhead(Number(event.target.value)));
 byId('split').addEventListener('click',splitAtPlayhead);
-byId('undo').addEventListener('click',() => restoreCut('undo'));
-byId('redo').addEventListener('click',() => restoreCut('redo'));
+byId('undo').addEventListener('click',() => restoreEdit('undo'));
+byId('redo').addEventListener('click',() => restoreEdit('redo'));
 byId('play').addEventListener('click', () => cancelPlayback ? cancelPlayback() : void playSequence(false));
 let versionsBusy = false;
 const versionDate = new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
@@ -1674,7 +1673,6 @@ byId('cut-command-form').addEventListener('submit',event => {
   if (busy) return;
   try {
     const {shots:edited,description} = reviseCut(byId('cut-command').value,shots,editAssets());
-    rememberCut();
     shots = edited;
     update();
     byId('command-status').textContent = description +
@@ -1739,17 +1737,17 @@ byId('backup-project').addEventListener('click',() => void versionAction(async (
 byId('export').addEventListener('click',() => void playSequence(true));
 byId('export-thumbnail').addEventListener('click',() => void exportThumbnail());
 byId('export-audio').addEventListener('click',() => void downloadAudio());
-for (const id of ['title','prompt']) {
-  byId(id).addEventListener('input',() => {
-    if (savedText.length) textRecovery.remember(savedText,[byId('title').value,byId('prompt').value]);
-    if (storageReady) {
-      saveSequence++;
-      const indicator = byId('save-status');
-      if (indicator.textContent !== 'Unsaved changes…') indicator.textContent = 'Unsaved changes…';
-    }
-    clearTimeout(textSaveTimer);
-    textSaveTimer = setTimeout(save,250);
-  });
+for (const id of ['title','prompt']) byId(id).addEventListener('input',queueTextSave);
+function queueTextSave() {
+  if (storageReady && !archivedProject) {
+    projectRecovery.stage(committedProject,projectSnapshot(),projectRevision);
+    saveSequence++;
+    const indicator = byId('save-status');
+    if (indicator.textContent !== 'Unsaved changes…') indicator.textContent = 'Unsaved changes…';
+  }
+  clearTimeout(textSaveTimer);
+  textSaveTimer = setTimeout(save,250);
+  controls();
 }
 function flushPendingText() {
   if (textSaveTimer !== undefined) save();
@@ -1785,71 +1783,104 @@ byId('burn-captions').addEventListener('change',event => {
 });
 byId('save-srt').addEventListener('click',() => downloadSubtitles('srt'));
 byId('save-vtt').addEventListener('click',() => downloadSubtitles('vtt'));
+function renderSubtitleAppearance() {
+  byId('subtitle-appearance').replaceChildren(textStyleControls(subtitleStyle,(key,value) => {
+    subtitleStyle = {...subtitleStyle,[key]:value};
+    updateSubtitles();
+  },false));
+}
+function loadProjectState(saved) {
+  releasePreview();
+  previewOutgoing = undefined;
+  const previous = new Map(media.map(item => [item.id,item]));
+  media = saved.media.map(item => {
+    const prior = previous.get(item.id);
+    if (prior?.file === item.file) previous.delete(item.id);
+    return {...item,url:prior?.file === item.file ? prior.url : URL.createObjectURL(item.file),
+      isPhoto:item.file.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(item.file.name)};
+  });
+  for (const item of previous.values()) {
+    URL.revokeObjectURL(item.url);
+    visualSearch.remove(item.id);
+  }
+  visualSearch.clearResults();
+  proposedStory = undefined;
+  renderProposal();
+  if (replacementTarget) clearReplacementOptions();
+  shots = saved.shots;
+  captions = saved.captions ?? [];
+  showSubtitles = saved.showSubtitles ?? true;
+  byId('burn-captions').checked = showSubtitles;
+  subtitleStyle = saved.subtitleStyle ?? {};
+  renderSubtitleAppearance();
+  curve.restore(saved.emotionCurve);
+  byId('caption-language').value = saved.captionLanguage ?? 'auto';
+  byId('story-duration').value = saved.storyDuration ?? '30';
+  const musicChanged = soundtrack !== saved.music;
+  soundtrack = saved.music;
+  narration = saved.narration;
+  if (musicChanged) clearBeatAnalysis();
+  byId('duck-music').checked = saved.duckMusic ?? true;
+  byId('clean-speech').checked = saved.cleanSpeech ?? false;
+  byId('music-fade').checked = saved.musicFade ?? false;
+  for (const id of outputFields) {
+    const control = byId(id);
+    const value = saved.output?.[id];
+    if (value === undefined) continue;
+    if (control instanceof HTMLSelectElement && !Array.from(control.options).some(option => option.value === value && !option.disabled)) continue;
+    control.value = value;
+  }
+  fields.forEach((id,index) => { byId(id).value = saved.values[index]; });
+}
+
 setBusy(true);
+let saveInitialEdit = false;
 try {
   const saved = await readProject(projectId);
   if (saved) {
     projectRevision = saved.revision ?? 0;
-    media = saved.media.map(item => ({...item, url:URL.createObjectURL(item.file), isPhoto:item.file.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(item.file.name)}));
-    shots = saved.shots;
-    captions = saved.captions ?? [];
-    showSubtitles = saved.showSubtitles ?? true;
-    subtitleStyle = saved.subtitleStyle ?? {};
-    curve.restore(saved.emotionCurve);
-    byId('caption-language').value = saved.captionLanguage ?? 'auto';
-    byId('story-duration').value = saved.storyDuration ?? '30';
-    soundtrack = saved.music;
-    narration = saved.narration;
-    byId('duck-music').checked = saved.duckMusic ?? true;
-    byId('clean-speech').checked = saved.cleanSpeech ?? false;
-    for (const id of outputFields) {
-      const control = byId(id);
-      const value = saved.output?.[id];
-      if (value === undefined) continue;
-      if (control instanceof HTMLSelectElement && !Array.from(control.options).some(option => option.value === value && !option.disabled)) continue;
-      control.value = value;
-    }
-    byId('music-fade').checked = saved.musicFade ?? false;
-    fields.forEach((id,index) => { byId(id).value = saved.values[index]; });
-    status(saved.archived ? 'Restore this archived project from My projects before saving changes.' :
+    archivedProject = Boolean(saved.archived);
+    loadProjectState(saved);
+    status(archivedProject ? 'Restore this archived project from My projects before saving changes.' :
       soundtrack ? 'Project restored · Music: ' + soundtrack.name : 'Project restored from this browser.');
+    byId('save-status').textContent = archivedProject ? 'Archived project. Restore it in My projects to save edits.' : 'Saved on this device.';
   }
   storageReady = true;
-  savedText = [byId('title').value,byId('prompt').value];
-  if (saved?.archived) {
-    byId('save-status').textContent = 'Archived project. Restore it in My projects to save edits.';
-  } else if (saved) {
-    byId('save-status').textContent = 'Saved on this device.';
-  }
+  committedProject = projectSnapshot();
 } catch (error) {
   byId('save-status').textContent = storageMessage(error,'Local project saving is unavailable.');
   console.warn('ClipMochi project restore failed',{name:error?.name ?? 'Error'});
-} finally {
-  if (storageReady) {
-    const recovered = textRecovery.recover(savedText);
-    if (recovered.some((text,index) => text !== savedText[index])) {
-      byId('title').value = recovered[0];
-      byId('prompt').value = recovered[1];
+}
+editHistory.commit(projectSnapshot(),playhead);
+if (storageReady && !archivedProject) {
+  const recovered = projectRecovery.recover(committedProject,projectRevision);
+  if (recovered) {
+    loadProjectState(recovered);
+    status('Recovered unsaved project edits.');
+    saveInitialEdit = true;
+  } else {
+    const savedText = committedProject.values.slice(0,2);
+    const legacy = textRecovery.recover(savedText);
+    if (legacy.some((text,index) => text !== savedText[index])) {
+      byId('title').value = legacy[0];
+      byId('prompt').value = legacy[1];
       status('Recovered unsaved project text.');
-      save();
+      saveInitialEdit = true;
     }
   }
-  const locationURL = new URL(location.href);
-  const style = locationURL.searchParams.get('style');
-  if (Object.hasOwn(presets,style)) {
-    byId('style').value = style;
-    locationURL.searchParams.delete('style');
-    history.replaceState(history.state,'',locationURL);
-    save();
-  }
-  byId('burn-captions').checked = showSubtitles;
-  byId('subtitle-appearance').append(textStyleControls(subtitleStyle,(key,value) => {
-    subtitleStyle = {...subtitleStyle,[key]:value};
-    updateSubtitles();
-  },false));
-  updateOutputDetails();
-  renderSubtitles();
-  render();
-  setBusy(false);
-  requestFrame();
 }
+const locationURL = new URL(location.href);
+const style = locationURL.searchParams.get('style');
+if (Object.hasOwn(presets,style)) {
+  byId('style').value = style;
+  locationURL.searchParams.delete('style');
+  history.replaceState(history.state,'',locationURL);
+  saveInitialEdit = true;
+}
+renderSubtitleAppearance();
+updateOutputDetails();
+renderSubtitles();
+render();
+setBusy(false);
+if (saveInitialEdit) save();
+requestFrame();

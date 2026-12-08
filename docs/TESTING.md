@@ -9,15 +9,23 @@ npx playwright install chromium firefox webkit
 npm run test:e2e
 ```
 
-On a fresh Linux runner use `npx playwright install --with-deps chromium firefox webkit` to install the browser system libraries. The GitHub workflow runs unit checks, builds the site and exercises the three Playwright engines. It does not deploy the application.
+On a fresh Linux runner use `npx playwright install --with-deps chromium firefox webkit` to install the browser system libraries. The GitHub workflow uses the official Playwright container pinned to the package version and image digest. Its steps install Node dependencies, run unit checks, build the site, and test all three browser engines. [Playwright container documentation](https://playwright.dev/docs/docker)
 
 ## What the suites exercise
 
 - Vitest covers the legacy snapshot adapter, future schema rejection, portable binary backups, corrupted files, project history, debounced-text recovery, source-time math, transition bounds, export dimensions, subtitle timing, and starred clips.
-- Playwright runs against the Vite output. It exercises the actual file input, shot editing, undo and redo, closing and reopening with IndexedDB, PNG export, codec-gated video export, named history, backup round trips, text recovery and invalid imports. Its images are generated test data. It also simulates a quota failure and verifies that a stale browser tab cannot overwrite a newer saved edit.
+- Playwright runs against the Vite output. It exercises the actual file input, shot editing, undo and redo across media, captions and audio, closing and reopening with IndexedDB, PNG export, codec-gated video export, named history, backup round trips and invalid imports. It also simulates a quota failure and interrupted writes, verifies that a stale tab cannot overwrite a newer save, and measures a 32 MiB source round trip. Its test media is generated.
 
 ## Foundation check
 
-On Windows with Node.js 24.13.1, all 15 Vitest tests passed and the Vite build succeeded. Playwright passed 14 tests across Chromium, Firefox and WebKit. The video recording test was skipped on Windows WebKit because its runtime lacked a supported canvas recording format. The same workflow exported a real video file in Chromium and Firefox. The build retains a separate classic intro script and reports a chunk-size warning for the existing Three.js mascot bundle.
+On Windows with Node.js 24.13.1, all 17 Vitest tests passed and the Vite build succeeded. Playwright passed 23 tests across Chromium, Firefox and WebKit. The video recording test was skipped on Windows WebKit because its runtime lacked a supported canvas recording format. The same workflow exported a real video file in Chromium and Firefox. The build retains a separate classic intro script and reports a chunk-size warning for the existing Three.js mascot bundle.
 
-The project still needs a repeatable large-media load test, browser quota and device capacity checks, visual comparison between preview and video output, and long-running checks for AI model downloads and effects. Supported output depends on runtime browser capabilities and media availability.
+### 32 MiB storage measurement
+
+One Windows test run used a small PNG padded with random bytes to exactly 32 MiB. The timings are end-to-end observations for that fixture under the local test runner. They include browser UI and file I/O and do not measure video decoding throughput or a storage capacity limit. Each backup retained the full source length and sampled trailing bytes.
+
+- Chromium took 656 ms to import and save, 109 ms to reopen, 561 ms to save a title change, and 330 ms to produce and check the backup.
+- Firefox took 276 ms to import and save, 216 ms to reopen, 133 ms to save a title change, and 413 ms to produce and check the backup.
+- WebKit took 1,121 ms to import and save, 897 ms to reopen, 388 ms to save a title change, and 471 ms to produce and check the backup.
+
+Testing multi-gigabyte video projects, device-specific quotas, visual parity between preview and video output, and long-running AI model and effects jobs remains open.
