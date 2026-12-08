@@ -1,4 +1,5 @@
 import {shotAudioLevel} from './shot-audio.mjs';
+import {shotRate} from './shot-timing.mjs';
 
 const sampleRate = 16000;
 
@@ -35,11 +36,16 @@ export async function collectSpeech(shots,media,signal,progress) {
       continue;
     }
     const start = Math.round(shot.start*sampleRate);
-    const end = Math.min(buffer.length,start+Math.max(0,Math.round(seconds*sampleRate)-at));
+    const rate = shotRate(shot);
+    const end = Math.min(audio.length,Math.round(seconds*sampleRate));
     const channels = Array.from({length:buffer.numberOfChannels},(_,channel) => buffer.getChannelData(channel));
-    for (let source=start,target=at; source<end && target<audio.length; source++,target++) {
+    for (let target=at; target<end; target++) {
+      const position = start+(target-at)*rate;
+      const source = Math.floor(position);
+      if (source >= buffer.length) break;
+      const next = Math.min(buffer.length-1,source+1);
       let level = 0;
-      for (const channel of channels) level += channel[source];
+      for (const channel of channels) level += channel[source] + (channel[next]-channel[source])*(position-source);
       audio[target] = level/channels.length;
       peak = Math.max(peak,Math.abs(audio[target]));
     }

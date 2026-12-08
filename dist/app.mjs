@@ -12,6 +12,9 @@ import {connectShotTimeline} from './shot-timeline.mjs';
 import {appearanceControls,drawShotImage} from './shot-appearance.mjs';
 import {connectMediaDetails,findDuplicateMedia,mediaName} from './media-library.mjs';
 import {shotAudioControls,shotAudioLevel} from './shot-audio.mjs';
+import {shotRate,sourceTime,playbackControl} from './shot-timing.mjs';
+import {transitionDuration,overlayOutgoing} from './shot-transitions.mjs';
+import {textStyleControls,drawTitle,drawSubtitles} from './editor-text.mjs';
 
 const byId = id => document.getElementById(id);
 const screen = byId('screen');
@@ -36,6 +39,7 @@ let transcription;
 let storyPlanning;
 let proposedStory;
 let showSubtitles = true;
+let subtitleStyle = {};
 const undoStack = [];
 const redoStack = [];
 let playhead = 0;
@@ -56,7 +60,7 @@ function projectSnapshot() {
   return {
     media:media.map(({url,...item}) => ({...item})),
     shots: shots.map(shot => ({...shot})), values: fields.map(id => byId(id).value),
-    music: soundtrack, captions:captions.map(cue => ({...cue})), showSubtitles,
+    music: soundtrack, captions:captions.map(cue => ({...cue})), showSubtitles, subtitleStyle,
     output:Object.fromEntries(outputFields.map(id => [id,byId(id).value])),
     musicFade:byId('music-fade').checked,
     narration,
@@ -151,7 +155,7 @@ function controls() {
   byId('export-audio').disabled = busy || !shots.length || !(usableMusic || usableClipAudio || usableVoice);
   byId('record-voice').disabled = busy || !voiceFormat || !navigator.mediaDevices?.getUserMedia || playhead >= duration;
   byId('stop-voice').hidden = voiceRecorder?.state !== 'recording';
-  for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #version-form input, #version-form button, #saved-versions button, #story-notes input, #remove-narration, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
+  for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #subtitle-appearance input, #subtitle-appearance select, #version-form input, #version-form button, #saved-versions button, #story-notes input, #remove-narration, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
   byId('media-search').disabled = byId('media-folder-filter').disabled = busy || !media.length;
   visualSearch.controls(busy,media.length > 0);
   shotTimeline.controls(busy);
@@ -438,9 +442,14 @@ function splitAtPlayhead() {
   const {shot,index,offset} = selected;
   rememberCut();
   const photo = media.find(item => item.id === shot.id).isPhoto;
-  shots.splice(index,1,
-    {...shot,length:offset},
-    {...shot,start:photo ? 0 : shot.start + offset,length:shot.length-offset});
+  const first = {...shot,length:offset};
+  const second = {...shot,start:photo ? 0 : sourceTime(shot,offset),length:shot.length-offset};
+  if (photo && shot.photoMotion && shot.photoMotion !== 'none') {
+    const start = shot.motionStart ?? 0;
+    const end = shot.motionEnd ?? 1;
+    first.motionEnd = second.motionStart = start + (end-start)*offset/shot.length;
+  }
+  shots.splice(index,1,first,second);
   update();
   status('Shot split at ' + playhead.toFixed(2) + ' seconds.');
 }
@@ -531,19 +540,24 @@ function render() {
       if (key !== 'caption') {
         input.type = 'number';
         input.step = '.01';
-        input.min = key === 'start' ? '0' : String(Math.min(.15,item.duration - shot.start));
-        input.max = String(key === 'start' ? Math.max(0,item.duration - .15) : item.duration - shot.start);
+        const length = (item.duration-shot.start)/shotRate(shot);
+        input.min = key === 'start' ? '0' : String(Math.min(.15,length));
+        input.max = String(key === 'start' ? Math.max(0,item.duration - Math.min(.15,shot.length)*shotRate(shot)) : length);
       } else {
         input.maxLength = 100;
       }
       input.addEventListener('change', () => {
+        if (key !== 'caption' && !Number.isFinite(input.valueAsNumber)) {
+          input.value = Number(shot[key].toFixed(2));
+          return;
+        }
         rememberCut();
         if (key === 'caption') shot.caption = input.value;
         else if (key === 'start') {
-          shot.start = Math.min(Math.max(0, Number(input.value)), Math.max(0,item.duration - .15));
-          shot.length = Math.min(shot.length, item.duration - shot.start);
+          shot.start = Math.min(Number(input.max),Math.max(0,input.valueAsNumber));
+          shot.length = Math.min(shot.length,(item.duration-shot.start)/shotRate(shot));
         } else {
-          shot.length = Math.min(item.duration - shot.start, Math.max(.15, Number(input.value)));
+          shot.length = Math.min(Number(input.max),Math.max(.15,input.valueAsNumber));
         }
         update();
       });
@@ -577,6 +591,10 @@ function render() {
     const changeAppearance = (key,value) => {
       rememberCut();
       shot[key] = value;
+      if (key === 'photoMotion') {
+        shot.motionStart = 0;
+        shot.motionEnd = 1;
+      }
       if (shotAt(playhead)?.index === index) {
         controls();
         requestFrame();
@@ -585,8 +603,22 @@ function render() {
       }
       save();
     };
+    transforms.append(playbackControl(shot,item.isPhoto,value => {
+      if (item.isPhoto) {
+        changeAppearance('photoMotion',value);
+        return;
+      }
+      rememberCut();
+      shot.length *= shotRate(shot)/value;
+      shot.rate = value;
+      playhead = shots.slice(0,index).reduce((total,entry) => total+entry.length,0) + shot.length/2;
+      update();
+      byId('timeline').children[index].querySelector('.shot-playback-control')?.focus();
+      status('Clip speed set to ' + value + '×.' + (captions.length ? ' Review subtitle timing on the updated timeline.' : ''));
+    }));
     row.append(heading,inputs,transforms,appearanceControls(shot,changeAppearance,true),
-      appearanceControls(shot,changeAppearance,false));
+      appearanceControls(shot,changeAppearance,false),textStyleControls(shot.titleStyle,
+        (key,value) => changeAppearance('titleStyle',{...shot.titleStyle,[key]:value}),true));
     if (!item.isPhoto) row.append(shotAudioControls(shot,(key,value) => {
       rememberCut();
       shot[key] = value;
@@ -877,70 +909,54 @@ function downloadSubtitles(format) {
   setTimeout(() => URL.revokeObjectURL(url),1000);
 }
 
-let subtitleLayout;
-function layoutSubtitles(context,text,width,height) {
-  const max = width*.84;
-  const ideal = Math.round(Math.min(width,height)*.047);
-  let size = ideal;
-  let lines;
-  do {
-    context.font = '600 ' + size + 'px sans-serif';
-    lines = text.split('\n').flatMap(paragraph => {
-      const result = [];
-      let line = '';
-      for (const word of paragraph.split(/\s+/)) {
-        const next = line ? line + ' ' + word : word;
-        if (line && context.measureText(next).width > max) {
-          result.push(line);
-          line = word;
-        } else {
-          line = next;
-        }
-      }
-      return [...result,line];
-    });
-    if (lines.length * size * 1.2 <= height*.42 || size <= 9) break;
-    size = Math.max(9,Math.floor(size*.87));
-  } while (size > 0);
-  const lineHeight = size*1.24;
-  const contentWidth = lines.reduce((widest,line) => Math.max(widest,Math.min(max,context.measureText(line).width)),0);
-  return {text,width,height,max,lines,size,lineHeight,contentWidth};
-}
-
-function drawSubtitles(context,text,width,height) {
-  if (!text) return;
-  if (subtitleLayout?.text !== text || subtitleLayout.width !== width || subtitleLayout.height !== height) {
-    subtitleLayout = layoutSubtitles(context,text,width,height);
-  }
-  const {max,lines,size,lineHeight,contentWidth} = subtitleLayout;
-  context.font = '600 ' + size + 'px sans-serif';
-  const top = height*.94-lines.length*lineHeight;
-  const margin = size*.36;
-  context.fillStyle = '#1e172ce8';
-  context.fillRect((width-contentWidth)/2-margin,top-margin,contentWidth+margin*2,lineHeight*lines.length+margin*2);
-  context.fillStyle = '#fff';
-  context.textAlign = 'center';
-  lines.forEach((line,index) => context.fillText(line,width/2,top+size+index*lineHeight,max));
-}
-
-function paint(visual,shot,brightness,preset,time,target = context) {
-  const {caption} = shot;
-  const {width,height} = target.canvas;
-  drawShotImage(target,visual,shot,preset,brightness);
+function paint(visual,shot,offset,preset,time,{target = context,opacity = 1,outgoing,transition,progress = 1} = {}) {
+  drawShotImage(target,visual,shot,preset,opacity,offset);
+  overlayOutgoing(target,outgoing,transition,progress);
   const subtitle = showSubtitles ? subtitlesAt(captions,time) : '';
-  if (caption) {
-    const titleY = height*(subtitle ? .20 : .84);
-    target.globalAlpha = brightness;
-    target.font = '600 ' + Math.round(Math.min(width,height) * .055) + 'px sans-serif';
-    const textWidth = Math.min(width * .9, target.measureText(caption).width);
-    target.fillStyle = '#201a2cde';
-    target.fillRect((width-textWidth)/2-12,titleY-26,textWidth+24,48);
-    target.fillStyle = '#fff';
-    target.textAlign = 'center';
-    target.fillText(caption,width/2,titleY+7,width*.9);
-    target.globalAlpha = 1;
+  drawTitle(target,shot,offset,Boolean(subtitle),opacity);
+  drawSubtitles(target,subtitle,subtitleStyle);
+}
+
+function sourceFrame(shot,offset,item) {
+  return Math.min(Math.max(0,item.duration-.02),sourceTime(shot,offset));
+}
+
+function captureOutgoing(visual,shot,preset,width,height) {
+  const frame = document.createElement('canvas');
+  frame.width = width;
+  frame.height = height;
+  drawShotImage(frame.getContext('2d'),visual,shot,preset,1,shot.length);
+  return frame;
+}
+
+async function readOutgoingFrame(shot,preset,width,height) {
+  const item = media.find(asset => asset.id === shot.id);
+  const visual = await openVisual(item.url,item.isPhoto);
+  try {
+    if (!item.isPhoto) await seek(visual,sourceFrame(shot,shot.length,item));
+    return captureOutgoing(visual,shot,preset,width,height);
+  } finally {
+    if (!item.isPhoto) {
+      visual.removeAttribute('src');
+      visual.load();
+    }
   }
-  drawSubtitles(target,subtitle,width,height);
+}
+let previewOutgoing;
+async function stillTransition({shot,index,offset},preset,width,height,useCache) {
+  const transition = byId('transition').value;
+  const previous = shots[index-1];
+  const duration = transitionDuration(transition,previous,shot);
+  if (offset >= duration) return {};
+  const key = JSON.stringify([previous,preset.filter,width,height]);
+  let outgoing;
+  if (useCache && previewOutgoing?.key === key) {
+    outgoing = previewOutgoing.frame;
+  } else {
+    outgoing = await readOutgoingFrame(previous,preset,width,height);
+    if (useCache) previewOutgoing = {key,frame:outgoing};
+  }
+  return {outgoing,transition,progress:offset/duration};
 }
 let previewVisual;
 let previewAsset;
@@ -962,7 +978,9 @@ async function drawStill() {
     while (!busy && shots.length && paintedRequest !== previewRequest) {
       const revision = previewRequest;
       paintedRequest = revision;
-      const {shot,offset} = shotAt(playhead);
+      const time = playhead;
+      const selection = shotAt(time);
+      const {shot,offset} = selection;
       const item = media.find(asset => asset.id === shot.id);
       try {
         if (previewAsset !== item) {
@@ -970,14 +988,17 @@ async function drawStill() {
           previewVisual = await openVisual(item.url,item.isPhoto);
           previewAsset = item;
         }
-        if (!item.isPhoto) await seek(previewVisual,Math.min(Math.max(0,item.duration-.02),shot.start+offset));
+        if (!item.isPhoto) await seek(previewVisual,sourceFrame(shot,offset,item));
         if (busy || revision !== previewRequest) continue;
         const [width,height] = previewFrames[byId('ratio').value];
+        const preset = presets[byId('style').value];
+        const composition = await stillTransition(selection,preset,width,height,true);
+        if (busy || revision !== previewRequest) continue;
         if (screen.width !== width || screen.height !== height) {
           screen.width = width;
           screen.height = height;
         }
-        paint(previewVisual,shot,1,presets[byId('style').value],playhead);
+        paint(previewVisual,shot,offset,preset,time,composition);
         byId('empty').hidden = true;
       } catch (error) {
         releasePreview();
@@ -1000,10 +1021,12 @@ async function exportThumbnail() {
   try {
     status('Preparing your thumbnail…');
     visual = await openVisual(item.url,item.isPhoto);
-    if (!item.isPhoto) await seek(visual,Math.min(Math.max(0,item.duration-.02),shot.start+offset));
+    if (!item.isPhoto) await seek(visual,sourceFrame(shot,offset,item));
     const frame = document.createElement('canvas');
     [frame.width,frame.height] = renderDimensions(byId('ratio').value,byId('resolution').value);
-    paint(visual,shot,1,presets[byId('style').value],time,frame.getContext('2d'));
+    const preset = presets[byId('style').value];
+    const composition = await stillTransition(selection,preset,frame.width,frame.height,false);
+    paint(visual,shot,offset,preset,time,{...composition,target:frame.getContext('2d')});
     const file = await new Promise(resolve => frame.toBlob(resolve,'image/png'));
     if (!file) throw new Error('This browser could not create a PNG.');
     const href = URL.createObjectURL(file);
@@ -1105,6 +1128,8 @@ async function playSequence(record) {
       visuals.push(visual);
       if (!item.isPhoto) {
         await seek(visual, shot.start);
+        visual.playbackRate = shotRate(shot);
+        visual.preservesPitch = false;
         const level = shotAudioLevel(shot);
         if (clipGain && level > 0) {
           const sourceGain = audio.createGain();
@@ -1115,7 +1140,7 @@ async function playSequence(record) {
       }
     }
     if (cancelled) throw new Error('Playback stopped.');
-    paint(visuals[0], shots[0], fades ? 0 : 1, preset, 0);
+    paint(visuals[0],shots[0],0,preset,0,{opacity:fades ? 0 : 1});
     if (record) {
       stream = screen.captureStream(fps);
       for (const track of mix?.stream.getAudioTracks() || []) stream.addTrack(track);
@@ -1138,11 +1163,13 @@ async function playSequence(record) {
       voiceTrack?.start(audioStart);
     }
     let shotStart = 0;
+    let outgoing;
     for (const [index, shot] of shots.entries()) {
       if (cancelled) break;
       const visual = visuals[index];
       status((record ? 'Rendering' : 'Playing') + ' shot ' + (index + 1) + ' of ' + shots.length + (record ? ' · Keep this tab visible' : ''));
       activeVideo = visual instanceof HTMLVideoElement ? visual : null;
+      const blend = transitionDuration(transition,shots[index-1],shot);
       if (activeVideo) await activeVideo.play();
       await new Promise(resolve => {
         const start = performance.now();
@@ -1151,12 +1178,14 @@ async function playSequence(record) {
           if (cancelled || elapsed >= shot.length) { resolve(); return; }
           const timeInCut = shotStart + elapsed;
           const opacity = fades ? fadeThroughBlack(elapsed,shot.length) : 1;
-          paint(visual,shot,opacity,preset,timeInCut);
+          paint(visual,shot,elapsed,preset,timeInCut,{opacity,outgoing,transition,progress:blend ? elapsed/blend : 1});
           requestAnimationFrame(draw);
         };
         requestAnimationFrame(draw);
       });
       activeVideo?.pause();
+      outgoing = !cancelled && shots[index+1] && transitionDuration(transition,shot,shots[index+1]) ?
+        captureOutgoing(visual,shot,preset,screen.width,screen.height) : undefined;
       shotStart += shot.length;
     }
     if (recorder?.state === 'recording') recorder.stop();
@@ -1326,6 +1355,7 @@ for (const id of outputFields) {
   byId(id).addEventListener('input',() => { updateOutputDetails(); controls(); });
   byId(id).addEventListener('change',save);
 }
+byId('transition').addEventListener('change',requestFrame);
 async function recordVoice() {
   if (busy || !voiceFormat) return;
   const start = playhead;
@@ -1555,6 +1585,7 @@ try {
     shots = saved.shots;
     captions = saved.captions ?? [];
     showSubtitles = saved.showSubtitles ?? true;
+    subtitleStyle = saved.subtitleStyle ?? {};
     byId('caption-language').value = saved.captionLanguage ?? 'auto';
     byId('story-duration').value = saved.storyDuration ?? '30';
     soundtrack = saved.music;
@@ -1585,6 +1616,10 @@ try {
     save();
   }
   byId('burn-captions').checked = showSubtitles;
+  byId('subtitle-appearance').append(textStyleControls(subtitleStyle,(key,value) => {
+    subtitleStyle = {...subtitleStyle,[key]:value};
+    updateSubtitles();
+  },false));
   updateOutputDetails();
   renderSubtitles();
   render();

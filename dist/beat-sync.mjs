@@ -1,3 +1,5 @@
+import {shotRate,sourceTime} from './shot-timing.mjs';
+
 export function analyzeBeats(channels,sampleRate) {
   const length = channels[0]?.length ?? 0;
   if (!length || sampleRate <= 0) throw new Error('This track has no readable audio.');
@@ -79,10 +81,10 @@ export function snapCuts(shots,assets,track) {
   if (shots.length < 2 || !track.beats.length) return {shots,moved:0};
   const bounds = shots.map(shot => {
     const asset = assets.get(shot.id);
-    const available = (asset?.duration ?? shot.start+shot.length)-shot.start;
+    const available = (asset?.duration ?? sourceTime(shot,shot.length))-shot.start;
     const sceneEnd = asset?.scene?.[1];
     const max = Number.isFinite(sceneEnd) ? Math.min(available,sceneEnd-shot.start) : available;
-    return {min:Math.min(.15,shot.length),max:Math.max(shot.length,max)};
+    return {min:Math.min(.15,shot.length),max:Math.max(shot.length,max/shotRate(shot))};
   });
   const original = [0];
   for (const shot of shots) original.push(original.at(-1)+shot.length);

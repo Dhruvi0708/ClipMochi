@@ -1,3 +1,5 @@
+import {animatedFraming} from './shot-timing.mjs';
+
 const framing = [
   ['frameScale','Zoom (%)',100,300,100],
   ['frameX','Horizontal position (%)',-100,100,0],
@@ -51,9 +53,10 @@ export function appearanceControls(shot,onChange,framingControls) {
   return section;
 }
 
-export function drawShotImage(context,visual,shot,preset,opacity) {
+export function drawShotImage(context,visual,shot,preset,opacity,offset = 0) {
   const {width,height} = context.canvas;
-  const {fit,flip,rotation = 0,frameScale = 100,frameX = 0,frameY = 0,effect} = shot;
+  const {fit,flip,rotation = 0,effect} = shot;
+  const [frameScale,frameX,frameY] = animatedFraming(shot,offset);
   const sourceWidth = visual.videoWidth || visual.naturalWidth;
   const sourceHeight = visual.videoHeight || visual.naturalHeight;
   const swap = rotation % 180 !== 0;

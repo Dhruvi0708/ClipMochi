@@ -1,5 +1,6 @@
 import {connectSpeech,prepareNarration,scheduleBackground} from './narration.mjs';
 import {shotAudioLevel} from './shot-audio.mjs';
+import {shotRate} from './shot-timing.mjs';
 
 export async function renderAudioMix(shots,media,music,levels,narration) {
   const sampleRate = 44100;
@@ -34,10 +35,11 @@ export async function renderAudioMix(shots,media,music,levels,narration) {
     if (shot.start >= buffer.duration) continue;
     const source = graph.createBufferSource();
     source.buffer = buffer;
+    source.playbackRate.value = shotRate(shot);
     const gain = graph.createGain();
     gain.gain.value = level;
     source.connect(gain).connect(clipGain);
-    source.start(start,shot.start,Math.min(shot.length,buffer.duration-shot.start));
+    source.start(start,shot.start,Math.min(shot.length*shotRate(shot),buffer.duration-shot.start));
     sources++;
   }
   if (music && levels.music) {

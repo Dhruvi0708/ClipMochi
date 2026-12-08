@@ -101,6 +101,7 @@
 .shot-appearance summary{cursor:pointer;font-size:.875rem;font-weight:700}
 .appearance-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:6px;padding-top:6px}
 .appearance-fields label{font-size:.875rem}
+.appearance-fields input[type=color]{display:block;height:38px;padding:4px}
 #storyboard-scenes li .storyboard-actions{display:flex;flex-wrap:wrap;gap:3px;margin:0}
 .version-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:end;margin:8px 0}
 .version-form label{grid-column:1/-1;font-size:14px;font-weight:700}

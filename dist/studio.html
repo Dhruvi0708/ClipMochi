@@ -73,7 +73,7 @@
 </fieldset>
 <fieldset class="studio-settings">
   <legend>Video output</legend>
-  <label for="transition">Transitions</label><select id="transition" disabled><option value="auto">Match editing style</option><option value="cut">Straight cuts</option><option value="fade">Fade through black</option></select>
+  <label for="transition">Transitions</label><select id="transition" disabled><option value="auto">Match editing style</option><option value="cut">Straight cuts</option><option value="fade">Fade through black</option><option value="dissolve">Dissolve</option><option value="wipe">Wipe left to right</option></select>
   <div class="fields">
     <div><label for="resolution">Resolution</label><select id="resolution" disabled><option value="480">480p</option><option value="720" selected>720p</option><option value="1080">1080p</option></select></div>
     <div><label for="frame-rate">Frame rate</label><select id="frame-rate" disabled><option value="24">24 fps</option><option value="30" selected>30 fps</option></select></div>
@@ -160,6 +160,7 @@
     <button class="button secondary" id="import-captions" type="button">Import SRT</button>
     <input id="caption-file" type="file" accept=".srt,application/x-subrip" hidden>
   </div>
+  <div id="subtitle-appearance"></div>
   <ol id="caption-list" aria-label="Timed subtitles"></ol>
   <div class="caption-actions">
     <label class="caption-burn"><input id="burn-captions" type="checkbox" checked> Include subtitles in video</label>

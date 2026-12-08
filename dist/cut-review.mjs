@@ -1,4 +1,5 @@
 import {shotAudioLevel} from './shot-audio.mjs';
+import {shotRate,sourceTime} from './shot-timing.mjs';
 
 export function reviseCut(input,shots,assets,shotLimit = .15) {
   const command = input.trim().toLowerCase();
@@ -52,8 +53,10 @@ export function reviewCut(shots,captions,{clipVolume,musicVolume,withMusic,asset
     if (shot.length < .35) notes.push('Shot ' + (index+1) + ' is under 0.35 seconds.');
     const previous = shots[index-1];
     if (previous?.id === shot.id && !assets.get(shot.id)?.isPhoto) {
-      const overlap = Math.min(shot.start+shot.length,previous.start+previous.length)-Math.max(shot.start,previous.start);
-      if (overlap > Math.min(shot.length,previous.length)*.55) notes.push('Shots ' + index + ' and ' + (index+1) + ' repeat much of the same footage.');
+      const overlap = Math.min(sourceTime(shot,shot.length),sourceTime(previous,previous.length))-Math.max(shot.start,previous.start);
+      if (overlap > Math.min(shot.length*shotRate(shot),previous.length*shotRate(previous))*.55) {
+        notes.push('Shots ' + index + ' and ' + (index+1) + ' repeat much of the same footage.');
+      }
     }
   }
   const cues = captions.filter(cue => cue.text.trim()).sort((a,b) => a.start-b.start);
