@@ -81,7 +81,7 @@
   <p class="hint" id="output-size"></p>
 </fieldset>
 </div>
-<div class="editing"><div class="preview"><canvas id="screen" width="960" height="540" aria-label="Film preview"></canvas><p id="empty">Your film will appear here.</p></div><div class="toolbar"><button class="button secondary" id="play" disabled>Preview</button><button class="button primary" id="export" disabled>Download video</button><button class="button secondary" id="export-audio" disabled>Download audio</button></div><p class="status" id="status" role="status"></p><a class="button secondary" id="download" hidden>Save export</a><details class="storyboard-panel" id="storyboard" hidden>
+<div class="editing"><div class="preview"><canvas id="screen" width="960" height="540" aria-label="Film preview"></canvas><p id="empty">Your film will appear here.</p></div><div class="toolbar"><button class="button secondary" id="play" disabled>Preview</button><button class="button primary" id="export" disabled>Download video</button><button class="button secondary" id="export-audio" disabled>Download audio</button><button class="button secondary" id="export-thumbnail" type="button" disabled>Download frame as PNG</button></div><p class="status" id="status" role="status"></p><a class="button secondary" id="download" hidden>Save export</a><details class="storyboard-panel" id="storyboard" hidden>
   <summary>Storyboard</summary>
   <ol id="storyboard-scenes" aria-label="Story order"></ol>
 </details>
@@ -129,6 +129,18 @@
   <div class="timeline-scrub"><label for="scrub">Playhead</label><output id="scrub-time" for="scrub">0.00 / 0.00 s</output>
   <input id="scrub" type="range" min="0" max="0" value="0" step="0.01" disabled></div>
   <div class="timeline-actions"><button class="button secondary" id="split" disabled>Split at playhead</button><button class="button secondary" id="undo" disabled>Undo</button><button class="button secondary" id="redo" disabled>Redo</button></div>
+</div>
+<div class="shot-strip" id="shot-strip" hidden>
+  <div class="shot-strip-header"><label for="timeline-zoom">Timeline zoom</label>
+    <select id="timeline-zoom"><option value="1">Fit</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+  </div>
+  <div class="shot-track-scroll">
+    <div id="shot-track">
+      <div class="shot-tile-list" id="shot-tiles" role="group" aria-label="Timeline shots" aria-describedby="shot-track-help"></div>
+      <span id="shot-marker" aria-hidden="true"></span>
+    </div>
+  </div>
+  <p class="hint" id="shot-track-help">Select a shot to preview it. Reorder with drag and drop or Alt + arrow keys.</p>
 </div>
 <p class="hint">Preview, reorder, or trim shots. Use + in the media list to add a shot.</p><ol id="timeline"></ol>
 <section class="caption-panel" aria-labelledby="caption-title">

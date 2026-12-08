@@ -8,6 +8,8 @@ import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,videoBi
 import {readSrt,subtitleFile,subtitlesAt} from './subtitles.mjs';
 import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
 import {connectVisualSearch} from './visual-search.mjs';
+import {connectShotTimeline} from './shot-timeline.mjs';
+import {appearanceControls,drawShotImage} from './shot-appearance.mjs';
 
 const byId = id => document.getElementById(id);
 const screen = byId('screen');
@@ -139,6 +141,7 @@ function controls() {
   byId('split').disabled = busy || !selection || selection.offset < .15 || selection.shot.length - selection.offset < .15;
   byId('play').disabled = busy || !shots.length;
   byId('export').disabled = busy || !shots.length;
+  byId('export-thumbnail').disabled = busy || !shots.length;
   const usableMusic = soundtrack && Number(byId('music-volume').value) > 0;
   const usableClipAudio = Number(byId('clip-volume').value) > 0 &&
     shots.some(shot => media.some(item => item.id === shot.id && !item.isPhoto));
@@ -149,6 +152,7 @@ function controls() {
   byId('stop-voice').hidden = voiceRecorder?.state !== 'recording';
   for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #version-form input, #version-form button, #saved-versions button, #story-notes input, #remove-narration, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
   visualSearch.controls(busy,media.length > 0);
+  shotTimeline.controls(busy);
 }
 function setBusy(value) {
   busy = value;
@@ -286,6 +290,7 @@ async function analyze(file) {
 const signature = file => [file.name,file.size,file.lastModified].join('|');
 const mediaSearch = byId('media-search');
 const visualSearch = connectVisualSearch({openVisual,seek,assets:() => media,onAdd:addMediaToTimeline,setBusy});
+const shotTimeline = connectShotTimeline({seek:seekShot,reorder:moveShot});
 
 function addMediaToTimeline(item,time) {
   rememberCut();
@@ -365,6 +370,7 @@ function refreshPlayhead() {
   byId('scrub').value = String(playhead);
   byId('scrub-time').textContent = playhead.toFixed(2) + ' / ' + duration.toFixed(2) + ' s';
   const index = shotAt(playhead)?.index;
+  shotTimeline.setPosition(playhead,duration,index);
   Array.from(byId('timeline').children).forEach((row,number) => {
     row.classList.toggle('current-shot',number === index);
   });
@@ -374,6 +380,10 @@ function setPlayhead(time) {
   playhead = time;
   refreshPlayhead();
   requestFrame();
+}
+function seekShot(index) {
+  const start = shots.slice(0,index).reduce((total,shot) => total+shot.length,0);
+  setPlayhead(start + shots[index].length/2);
 }
 function rememberCut() {
   undoStack.push({shots:shots.map(shot => ({...shot})),playhead});
@@ -388,11 +398,11 @@ function restoreCut(source,destination) {
   playhead = previous.playhead;
   update();
 }
-function moveShot(index,offset) {
-  const next = index+offset;
-  if (next < 0 || next >= shots.length) return;
+function moveShot(index,next) {
+  if (busy || index === next || next < 0 || next >= shots.length) return;
   rememberCut();
-  [shots[next],shots[index]] = [shots[index],shots[next]];
+  const [shot] = shots.splice(index,1);
+  shots.splice(next,0,shot);
   update();
 }
 function removeShot(index) {
@@ -462,21 +472,20 @@ function render() {
     row.append(info,actions);
     library.append(row);
   }
+  const assets = new Map(media.map(item => [item.id,item]));
+  shotTimeline.render(shots,assets);
   for (const [index, shot] of shots.entries()) {
-    const item = media.find(asset => asset.id === shot.id);
+    const item = assets.get(shot.id);
     const row = document.createElement('li');
     const heading = document.createElement('div');
     heading.className = 'shot-head';
     const name = document.createElement('strong');
     name.textContent = item.file.name;
-    heading.append(name,button('▷','Preview shot ' + (index + 1),() => {
-      const start = shots.slice(0,index).reduce((total,entry) => total + entry.length,0);
-      setPlayhead(start + shot.length/2);
-    }));
+    heading.append(name,button('▷','Preview shot ' + (index + 1),() => seekShot(index)));
     for (const [offset, symbol] of [[-1,'↑'],[1,'↓']]) {
       const next = index + offset;
       if (next < 0 || next >= shots.length) continue;
-      heading.append(button(symbol,'Move ' + item.file.name + (offset < 0 ? ' earlier' : ' later'),() => moveShot(index,offset)));
+      heading.append(button(symbol,'Move ' + item.file.name + (offset < 0 ? ' earlier' : ' later'),() => moveShot(index,next)));
     }
     heading.append(button('×','Remove shot ' + (index+1),() => removeShot(index)));
     const inputs = document.createElement('div');
@@ -533,7 +542,19 @@ function render() {
       shot.rotation = ((shot.rotation ?? 0)+90)%360;
       update();
     }),flip);
-    row.append(heading,inputs,transforms);
+    const changeAppearance = (key,value) => {
+      rememberCut();
+      shot[key] = value;
+      if (shotAt(playhead)?.index === index) {
+        controls();
+        requestFrame();
+      } else {
+        seekShot(index);
+      }
+      save();
+    };
+    row.append(heading,inputs,transforms,appearanceControls(shot,changeAppearance,true),
+      appearanceControls(shot,changeAppearance,false));
     timeline.append(row);
   }
   if (!shots.length) {
@@ -817,7 +838,7 @@ function downloadSubtitles(format) {
 }
 
 let subtitleLayout;
-function layoutSubtitles(text,width,height) {
+function layoutSubtitles(context,text,width,height) {
   const max = width*.84;
   const ideal = Math.round(Math.min(width,height)*.047);
   let size = ideal;
@@ -846,10 +867,10 @@ function layoutSubtitles(text,width,height) {
   return {text,width,height,max,lines,size,lineHeight,contentWidth};
 }
 
-function drawSubtitles(text,width,height) {
+function drawSubtitles(context,text,width,height) {
   if (!text) return;
   if (subtitleLayout?.text !== text || subtitleLayout.width !== width || subtitleLayout.height !== height) {
-    subtitleLayout = layoutSubtitles(text,width,height);
+    subtitleLayout = layoutSubtitles(context,text,width,height);
   }
   const {max,lines,size,lineHeight,contentWidth} = subtitleLayout;
   context.font = '600 ' + size + 'px sans-serif';
@@ -862,41 +883,24 @@ function drawSubtitles(text,width,height) {
   lines.forEach((line,index) => context.fillText(line,width/2,top+size+index*lineHeight,max));
 }
 
-function paint(visual,shot,brightness,preset,time) {
-  const {caption,fit,flip,rotation = 0} = shot;
-  const {width,height} = screen;
-  const sourceWidth = visual.videoWidth || visual.naturalWidth;
-  const sourceHeight = visual.videoHeight || visual.naturalHeight;
-  const swap = rotation % 180 !== 0;
-  const factorX = width/(swap ? sourceHeight : sourceWidth);
-  const factorY = height/(swap ? sourceWidth : sourceHeight);
-  const scale = fit === 'cover' ? Math.max(factorX,factorY) : Math.min(factorX,factorY);
-  const w = sourceWidth * scale;
-  const h = sourceHeight * scale;
-  context.fillStyle = '#181423';
-  context.fillRect(0,0,width,height);
-  context.filter = preset.filter;
-  context.globalAlpha = brightness;
-  context.save();
-  context.translate(width/2,height/2);
-  context.rotate(rotation*Math.PI/180);
-  if (flip) context.scale(-1,1);
-  context.drawImage(visual,-w/2,-h/2,w,h);
-  context.restore();
-  context.filter = 'none';
+function paint(visual,shot,brightness,preset,time,target = context) {
+  const {caption} = shot;
+  const {width,height} = target.canvas;
+  drawShotImage(target,visual,shot,preset,brightness);
   const subtitle = showSubtitles ? subtitlesAt(captions,time) : '';
   if (caption) {
     const titleY = height*(subtitle ? .20 : .84);
-    context.font = '600 ' + Math.round(Math.min(width,height) * .055) + 'px sans-serif';
-    const textWidth = Math.min(width * .9, context.measureText(caption).width);
-    context.fillStyle = '#201a2cde';
-    context.fillRect((width-textWidth)/2-12,titleY-26,textWidth+24,48);
-    context.fillStyle = '#fff';
-    context.textAlign = 'center';
-    context.fillText(caption,width/2,titleY+7,width*.9);
+    target.globalAlpha = brightness;
+    target.font = '600 ' + Math.round(Math.min(width,height) * .055) + 'px sans-serif';
+    const textWidth = Math.min(width * .9, target.measureText(caption).width);
+    target.fillStyle = '#201a2cde';
+    target.fillRect((width-textWidth)/2-12,titleY-26,textWidth+24,48);
+    target.fillStyle = '#fff';
+    target.textAlign = 'center';
+    target.fillText(caption,width/2,titleY+7,width*.9);
+    target.globalAlpha = 1;
   }
-  context.globalAlpha = 1;
-  drawSubtitles(subtitle,width,height);
+  drawSubtitles(target,subtitle,width,height);
 }
 let previewVisual;
 let previewAsset;
@@ -945,6 +949,43 @@ async function drawStill() {
     if (!shots.length) releasePreview();
   }
 }
+async function exportThumbnail() {
+  const selection = shotAt(playhead);
+  if (busy || !selection) return;
+  const time = playhead;
+  const {shot,offset} = selection;
+  const item = media.find(asset => asset.id === shot.id);
+  setBusy(true);
+  let visual;
+  try {
+    status('Preparing your thumbnail…');
+    visual = await openVisual(item.url,item.isPhoto);
+    if (!item.isPhoto) await seek(visual,Math.min(Math.max(0,item.duration-.02),shot.start+offset));
+    const frame = document.createElement('canvas');
+    [frame.width,frame.height] = renderDimensions(byId('ratio').value,byId('resolution').value);
+    paint(visual,shot,1,presets[byId('style').value],time,frame.getContext('2d'));
+    const file = await new Promise(resolve => frame.toBlob(resolve,'image/png'));
+    if (!file) throw new Error('This browser could not create a PNG.');
+    const href = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    const title = byId('title').value.trim().replace(/[^\p{L}\p{N}_ -]/gu,'');
+    link.href = href;
+    link.download = (title || 'clipmochi') + '-thumbnail.png';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(href),10000);
+    status('Thumbnail ready · PNG · ' + frame.width + ' × ' + frame.height + ' px');
+  } catch (error) {
+    status(error.message || 'Could not export the selected frame.');
+  } finally {
+    if (!item.isPhoto && visual) {
+      visual.removeAttribute('src');
+      visual.load();
+    }
+    setBusy(false);
+    requestFrame();
+  }
+}
+
 let cancelPlayback;
 async function playSequence(record) {
   if (busy || !shots.length) return;
@@ -1427,6 +1468,7 @@ byId('version-form').addEventListener('submit',event => {
   });
 });
 byId('export').addEventListener('click',() => void playSequence(true));
+byId('export-thumbnail').addEventListener('click',() => void exportThumbnail());
 byId('export-audio').addEventListener('click',() => void downloadAudio());
 for (const id of ['title','prompt']) {
   byId(id).addEventListener('input',() => {
