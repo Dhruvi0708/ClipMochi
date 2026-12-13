@@ -566,6 +566,30 @@ test('records a multitrack video with an audio stream and selected output dimens
   expect(await page.evaluate(() => window.recordedAudio.at(-1))).toBe(1);
 });
 
+test('a suspended audio engine times out and can be cancelled without locking Studio',async ({page}) => {
+  await studioProject(page,'Suspended output');
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await addTone(page,'music',440);
+  await page.evaluate(() => {
+    const Context = window.AudioContext ?? window.webkitAudioContext;
+    window.AudioContext = class {
+      resume() { return new Promise(() => {}); }
+      close() { return Promise.resolve(); }
+    };
+    window.restoreExportAudio = () => { window.AudioContext = Context; };
+  });
+  const exportButton = page.getByRole('button',{name:'Download video',exact:true});
+  await exportButton.click();
+  await expect(page.locator('#status')).toHaveText('Starting audio output…');
+  await page.getByRole('button',{name:'Cancel export',exact:true}).click();
+  await expect(page.locator('#status')).toHaveText('Multitrack operation cancelled.');
+  await expect(exportButton).toBeEnabled();
+  await exportButton.click();
+  await expect(page.locator('#status')).toContainText('Audio output did not start.',{timeout:8000});
+  await expect(exportButton).toBeEnabled();
+  await page.evaluate(() => window.restoreExportAudio());
+});
+
 test('restarts a failed recording from the beginning and releases capture tracks after cancellation',async ({page,browserName}) => {
   test.setTimeout(90000);
   await page.addInitScript(failWithError => {

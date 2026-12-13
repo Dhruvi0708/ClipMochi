@@ -1,19 +1,23 @@
 import {supportedFormats} from './export-settings.mjs';
 import {scheduleMultitrackAudio} from './multitrack-audio.mjs';
+import {exportStage} from './export-deadline.mjs';
 
 class RecorderFailure extends Error {}
 
 function nextFrame(signal) {
   signal.throwIfAborted();
   return new Promise((resolve,reject) => {
-    const cancel = () => {
-      cancelAnimationFrame(frame);
-      reject(signal.reason);
-    };
-    const frame = requestAnimationFrame(() => {
+    const finish = error => {
+      clearTimeout(timer);
       signal.removeEventListener('abort',cancel);
-      resolve();
-    });
+      if (error) {
+        cancelAnimationFrame(frame);
+        reject(error);
+      } else resolve();
+    };
+    const cancel = () => finish(signal.reason);
+    const frame = requestAnimationFrame(() => finish());
+    const timer = setTimeout(() => finish(new Error('The browser stopped supplying preview frames. Keep the Studio visible.')),4000);
     signal.addEventListener('abort',cancel,{once:true});
   });
 }
@@ -28,15 +32,25 @@ export async function playComposition({paint,duration,from = 0,fps,signal,progre
   const stopAudio = audioContext && scheduleMultitrackAudio(audioContext,destination,entries,levels,anchor,from);
   try {
     let frame = 0;
+    let lastClock = anchor;
+    let lastTick = performance.now();
     do {
       const timestamp = Math.min(duration-1e-6,from+frame/fps);
-      await paint(Math.max(0,timestamp),signal);
+      await exportStage(() => paint(Math.max(0,timestamp),signal),signal,10000,
+        'A video frame could not be prepared in time. Try another source format.');
       progress(Math.max(from,timestamp),duration);
       const next = frame+1;
       let elapsed;
       do {
         await nextFrame(signal);
-        elapsed = clock()-anchor;
+        const now = clock();
+        if (now > lastClock) {
+          lastClock = now;
+          lastTick = performance.now();
+        } else if (performance.now()-lastTick > 3000) {
+          throw new Error('The audio clock stopped. Check the browser audio output and retry.');
+        }
+        elapsed = now-anchor;
       } while (elapsed < Math.min(next/fps,duration-from));
       frame = Math.max(next,Math.floor(elapsed*fps));
       if (elapsed >= duration-from) break;
@@ -50,7 +64,7 @@ async function recordingAttempt(options,format,mime) {
   const destination = audioContext?.createMediaStreamDestination();
   let stream;
   let recorder;
-  let timeout;
+  let stopping = false;
   const attempt = new AbortController();
   try {
     try {
@@ -62,7 +76,10 @@ async function recordingAttempt(options,format,mime) {
     let recorderError;
     const finish = new Promise(resolve => {
       recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
-      recorder.onstop = () => resolve(new Blob(chunks,{type:recorder.mimeType || mime}));
+      recorder.onstop = () => {
+        if (!stopping) attempt.abort(new RecorderFailure('The ' + format.toUpperCase() + ' encoder stopped before export finished.'));
+        resolve(new Blob(chunks,{type:recorder.mimeType || mime}));
+      };
       recorder.onerror = () => {
         recorderError = new RecorderFailure('The ' + format.toUpperCase() + ' encoder stopped unexpectedly.');
         attempt.abort(recorderError);
@@ -80,23 +97,26 @@ async function recordingAttempt(options,format,mime) {
       }
     });
     signal.throwIfAborted();
-    if (recorder.state === 'recording') recorder.stop();
-    let onAbort;
+    stopping = true;
+    let file;
     try {
-      const file = await Promise.race([finish,new Promise((_,reject) => {
-        onAbort = () => reject(signal.reason);
-        signal.addEventListener('abort',onAbort,{once:true});
-        timeout = setTimeout(() => reject(new RecorderFailure('The browser did not finish encoding the video.')),6000);
-      })]);
-      if (recorderError) throw recorderError;
-      if (!file?.size) throw new RecorderFailure('The browser produced an empty ' + format.toUpperCase() + ' recording.');
-      return file;
-    } finally { signal.removeEventListener('abort',onAbort); }
+      if (recorder.state === 'recording') recorder.stop();
+      file = await exportStage(() => finish,signal,6000,
+        'The ' + format.toUpperCase() + ' encoder did not finish recording.');
+    } catch (error) {
+      if (signal.aborted) throw signal.reason;
+      throw new RecorderFailure(error.message);
+    }
+    if (recorderError) throw recorderError;
+    if (!file?.size) throw new RecorderFailure('The browser produced an empty ' + format.toUpperCase() + ' recording.');
+    return file;
   } finally {
-    clearTimeout(timeout);
-    if (recorder?.state === 'recording') recorder.stop();
-    stream?.getTracks().forEach(track => track.stop());
-    destination?.stream.getTracks().forEach(track => track.stop());
+    stopping = true;
+    if (recorder?.state === 'recording') {
+      try { recorder.stop(); } catch { /* The capture tracks still need to be released. */ }
+    }
+    const tracks = new Set([...(stream?.getTracks() ?? []),...(destination?.stream.getTracks() ?? [])]);
+    tracks.forEach(track => track.stop());
     destination?.disconnect();
   }
 }

@@ -29,6 +29,7 @@ import {connectMultitrack} from './multitrack-ui.mjs';
 import {createMultitrackComposition,releaseVisual} from './multitrack-preview.mjs';
 import {audibleClips,prepareMultitrackAudio,renderMultitrackWav} from './multitrack-audio.mjs';
 import {playComposition,recordComposition} from './multitrack-video.mjs';
+import {exportStage} from './export-deadline.mjs';
 import {connectPreviewTransform} from './preview-transform.mjs';
 import {waveDuration} from './project/wave-duration.mjs';
 
@@ -1354,10 +1355,15 @@ async function playMultitrack(record) {
       const RealtimeContext = globalThis.AudioContext ?? globalThis.webkitAudioContext;
       if (typeof RealtimeContext !== 'function') throw new Error('Multitrack audio mixing is unavailable in this browser.');
       audioContext = new RealtimeContext();
-      await audioContext.resume();
-      ({entries,skipped} = await prepareMultitrackAudio(audioContext,{timeline,media,audioAssets,levels,signal}));
+      status('Starting audio output…');
+      await exportStage(() => audioContext.resume(),signal,5000,
+        'Audio output did not start. Check that this browser has a working audio output device.');
+      status('Preparing multitrack audio…');
+      ({entries,skipped} = await exportStage(() =>
+        prepareMultitrackAudio(audioContext,{timeline,media,audioAssets,levels,signal}),
+      signal,30000,'Audio preparation timed out. Try a smaller audio source or another format.'));
       if (!entries.length) {
-        await audioContext.close();
+        void audioContext.close().catch(() => {});
         audioContext = undefined;
       }
     }
@@ -1389,8 +1395,9 @@ async function playMultitrack(record) {
   } catch (error) {
     status(error.message || 'Could not play or render the multitrack cut.');
   } finally {
+    controller.abort();
     renderer.clear();
-    if (audioContext) await audioContext.close().catch(() => {});
+    if (audioContext) void audioContext.close().catch(() => {});
     cancelPlayback = undefined;
     document.removeEventListener('visibilitychange',cancelWhenHidden);
     byId('stop-render').hidden = true;

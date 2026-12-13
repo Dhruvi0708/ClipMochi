@@ -12,9 +12,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
-      options: --user pwuser
+    env:
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
     steps:
       - uses: actions/checkout@v7
         with:
@@ -25,7 +24,26 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run check
-      - run: npm run test:e2e
+      - name: Start virtual audio output
+        run: |
+          if ! command -v pulseaudio || ! command -v pactl; then
+            sudo apt-get update
+            sudo apt-get install -y pulseaudio pulseaudio-utils
+          fi
+          mkdir -p "$RUNNER_TEMP/clipmochi-audio"
+          pulseaudio -n --daemonize=yes --use-pid-file=no --exit-idle-time=-1 \
+            -L "module-native-protocol-unix socket=$RUNNER_TEMP/clipmochi-audio/pulse auth-anonymous=1" \
+            -L "module-null-sink sink_name=clipmochi"
+          pactl --server="unix:$RUNNER_TEMP/clipmochi-audio/pulse" list short sinks
+      - name: Run Playwright in the pinned browser image
+        run: |
+          docker run --rm --ipc=host --user "$(id -u):$(id -g)" \
+            --env CI=true --env HOME=/tmp --env PULSE_SERVER=unix:/clipmochi-audio/pulse \
+            --env PULSE_SINK=clipmochi --env PATH=/clipmochi-node/bin:/usr/local/bin:/usr/bin:/bin \
+            --volume "$GITHUB_WORKSPACE:/repo" --workdir /repo \
+            --volume "$(dirname "$(dirname "$(command -v node)")"):/clipmochi-node:ro" \
+            --volume "$RUNNER_TEMP/clipmochi-audio:/clipmochi-audio:ro" \
+            "$PLAYWRIGHT_IMAGE" npm run test:e2e
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
