@@ -1,4 +1,6 @@
-export const projectSchemaVersion = 1;
+import {migrateTimeline,validateTimeline} from './multitrack.mjs';
+
+export const projectSchemaVersion = 2;
 export const projectStyles = ['memory','cinematic','energetic','aesthetic','travel','professional','celebration','devotional','vintage'];
 export const projectRatios = ['wide','tall','square','portrait','classic','cinema'];
 
@@ -9,19 +11,21 @@ const string = value => typeof value === 'string';
 export function readSnapshot(value) {
   if (!object(value)) throw new Error('The project data is incomplete.');
   const version = value.schemaVersion ?? 0;
-  if (version !== 0 && version !== projectSchemaVersion) {
+  if (version !== 0 && version !== 1 && version !== projectSchemaVersion) {
     throw new Error('This project requires a different version of ClipMochi.');
   }
   if (!Array.isArray(value.media) || !Array.isArray(value.shots) || !Array.isArray(value.values)) {
     throw new Error('The project is missing its media, timeline, or settings.');
   }
-  // Older projects use the same timeline shape. Upgrade copies on read and write.
-  return {...value,schemaVersion:projectSchemaVersion};
+  // The sequential cut stays available to the legacy editing and recording tools.
+  const timeline = value.timeline === undefined || value.timeline?.customized === false && value.timeline?.enabled === false ?
+    migrateTimeline(value) : validateTimeline(value.timeline,value);
+  return {...value,timeline,schemaVersion:projectSchemaVersion};
 }
 
 export function validateImportedSnapshot(value) {
   const project = readSnapshot(value);
-  const {values,media,shots,captions,music,narration} = project;
+  const {values,media,shots,captions,music,narration,audioAssets} = project;
   if (values.length !== 4 || !values.every(string) ||
     !projectStyles.includes(values[2]) || !projectRatios.includes(values[3])) {
     throw new Error('The backup contains unsupported project settings.');
@@ -58,6 +62,9 @@ export function validateImportedSnapshot(value) {
   }
   if ([music,narration].some(file => file != null && !(file instanceof File))) {
     throw new Error('The backup is missing an audio file.');
+  }
+  if (audioAssets?.some(asset => !(asset.file instanceof File))) {
+    throw new Error('The backup is missing a track audio file.');
   }
   return project;
 }

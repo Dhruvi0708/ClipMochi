@@ -22,9 +22,17 @@ The local foundation is ready for review. Newly imported and recorded media beco
 
 Deployment cutover is a separate approval. The current static Site still uses its existing release configuration.
 
+## Milestone 2 · Professional editing engine
+
+- [x] Phase A adds a schema 2 timeline with stable track, clip and source IDs, migration from sequential snapshots, source validation, and integration with backups, recovery and shared history.
+- [x] Phase B adds editable video, photo, overlay, text, music and narration tracks, row controls, drag and numeric positioning, trim, split, keyboard editing, zoom and synchronized scrubbing.
+- [x] Phase C defines ordering and source-time mapping and validates them with overlapping Canvas preview, audio audition and PNG export.
+- [ ] Next batch adds the full preview/video/WAV compositor, picture-in-picture position and size controls, and keyframes for position, scale, opacity, rotation and volume.
+- [ ] Later work adds masks, reverse and speed ramps, advanced transitions and grading, stabilization, smart reframing, expanded keyboard shortcuts, and proxy previews.
+
 ## Remaining milestones in implementation order
 
-1. **Professional editing engine** — Migrate the current timeline to a track, clip-position and keyframe schema alongside the real compositor. Then add track controls, overlays, masks, reverse and speed ramps, and proxy previews.
+1. **Professional editing engine** — Finish multitrack video and WAV rendering, picture-in-picture and keyframes, then extend effects and proxy support.
 2. **Intelligent footage understanding** — Isolate sampling and quality analysis. Add blur and shake analysis, perceptual near-duplicates and actionable review.
 3. **Milo AI Director** — Add guided creation, validated edit proposals, previews, confirmation, and undo.
 4. **Creative intelligence** — Extend the Emotion Curve and alternate cuts. Add timestamp-based Memory Reconstruction, reference-style analysis, Smart B-roll and opt-in preferences.

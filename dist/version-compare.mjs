@@ -35,6 +35,8 @@ export function compareCuts(before,after) {
   const right = snapshotShots(after);
   const seconds = entries => entries.reduce((sum,shot) => sum+shot.timing[2],0).toFixed(2);
   const notes = [];
+  const tracks = snapshot => snapshot.timeline?.customized ? snapshot.timeline : null;
+  if (JSON.stringify(tracks(before)) !== JSON.stringify(tracks(after))) notes.push('Multitrack layout or settings changed.');
   if (left.length !== right.length || seconds(left) !== seconds(right)) {
     notes.push(left.length + ' → ' + right.length + ' shots · ' + seconds(left) + ' → ' + seconds(right) + ' s');
   }

@@ -29,3 +29,11 @@ One Windows test run used a small PNG padded with random bytes to exactly 32 MiB
 - WebKit took 1,121 ms to import and save, 897 ms to reopen, 388 ms to save a title change, and 471 ms to produce and check the backup.
 
 Testing multi-gigabyte video projects, device-specific quotas, visual parity between preview and video output, and long-running AI model and effects jobs remains open.
+
+## Multitrack checks
+
+The multitrack unit suite checks deterministic migration, stable IDs, source bounds, overlap and layer order, trimming and splitting, locking and mute, shared history, WAV timing, validation, backup audio, and revision-checked recovery.
+
+The browser suite checks real drag and drop across rows, track reordering and visibility using Canvas pixels, lock and mute controls, trim and split, undo and redo, autosave, zoom on a narrow viewport, playback, and PNG export. A separate scenario opens a stored schema 1 project, attaches independent music, recovers an interrupted edit, imports a portable backup as a new project, and restores its named version. All fixtures are generated in isolated browser contexts.
+
+The Milestone 2 Windows run passed all 24 unit tests and the production build with `npm run check`. Playwright passed 29 cases with `npm run test:e2e -- --workers=3` across Chromium, Firefox and WebKit. Windows WebKit skipped the existing video recording case because its runtime reported no supported canvas recording format. A Chromium run exposed an empty recording in sequential mode. The exporter now requests a first frame and, in Auto mode, retries with another available format when the first recording is empty. The final run exported non-empty video in Chromium and Firefox.

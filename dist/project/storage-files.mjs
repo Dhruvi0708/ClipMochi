@@ -2,6 +2,7 @@ const packedFiles = new WeakMap();
 
 function mapFiles(snapshot,convert) {
   return {...snapshot,media:snapshot.media.map(asset => ({...asset,file:convert(asset.file)})),
+    audioAssets:snapshot.audioAssets?.map(asset => ({...asset,file:convert(asset.file)})),
     music:convert(snapshot.music),narration:convert(snapshot.narration)};
 }
 
@@ -19,10 +20,11 @@ async function pack(file) {
 
 export async function packStorageFiles(snapshot) {
   const mapped = mapFiles(snapshot,pack);
-  const [media,music,narration] = await Promise.all([
-    Promise.all(mapped.media.map(async asset => ({...asset,file:await asset.file}))),mapped.music,mapped.narration
+  const resolved = assets => Promise.all(assets.map(async asset => ({...asset,file:await asset.file})));
+  const [media,audioAssets,music,narration] = await Promise.all([
+    resolved(mapped.media),mapped.audioAssets && resolved(mapped.audioAssets),mapped.music,mapped.narration
   ]);
-  return {...mapped,media,music,narration};
+  return {...mapped,media,audioAssets,music,narration};
 }
 
 export function restoreStorageFiles(snapshot) {

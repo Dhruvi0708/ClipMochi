@@ -16,8 +16,9 @@ export function createBackup({project,versions = []}) {
     return fileIndex.get(file);
   }
   function pack(snapshot) {
-    const {media,music,narration,revision,archived,updatedAt,...settings} = readSnapshot(snapshot);
+    const {media,music,narration,audioAssets,revision,archived,updatedAt,...settings} = readSnapshot(snapshot);
     return {...settings,media:media.map(({file,url,...asset}) => ({...asset,file:index(file)})),
+      audioAssets:audioAssets?.map(({file,...asset}) => ({...asset,file:index(file)})),
       music:index(music),narration:index(narration)};
   }
   const manifest = new TextEncoder().encode(JSON.stringify({
@@ -71,10 +72,13 @@ export async function readBackup(blob) {
     return files[index];
   }
   function unpack(snapshot) {
-    const normalized = readSnapshot(snapshot);
+    if (!Array.isArray(snapshot?.media) || (snapshot.audioAssets !== undefined && !Array.isArray(snapshot.audioAssets))) {
+      throw new Error('The backup is missing its media or track audio list.');
+    }
     return validateImportedSnapshot({
-      ...normalized,media:normalized.media.map(asset => ({...asset,file:fileAt(asset?.file)})),
-      music:fileAt(normalized.music),narration:fileAt(normalized.narration)
+      ...snapshot,media:snapshot.media.map(asset => ({...asset,file:fileAt(asset?.file)})),
+      audioAssets:snapshot.audioAssets?.map(asset => ({...asset,file:fileAt(asset?.file)})),
+      music:fileAt(snapshot.music),narration:fileAt(snapshot.narration)
     });
   }
   const project = unpack(manifest.project);

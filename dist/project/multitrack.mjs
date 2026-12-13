@@ -1,0 +1,180 @@
+export const trackLabels = {
+  video:'Video', photo:'Photo', overlay:'Overlay', text:'Text', music:'Music', narration:'Narration'
+};
+const minLength = .05;
+const maxTime = 24*3600;
+const rates = [.5,.75,1,1.25,1.5,2];
+const finite = Number.isFinite;
+const isId = value => typeof value === 'string' && value.length > 0 && value.length <= 200;
+const audio = type => type === 'music' || type === 'narration';
+export const visualTrack = type => !audio(type) && type !== 'text';
+
+export function trackAccepts(type,kind) {
+  return type === kind || ((type === 'video' || type === 'overlay') && (kind === 'video' || kind === 'photo'));
+}
+
+export function assetKind(asset) {
+  return asset.isPhoto || asset.file?.type?.startsWith('image/') ||
+    /\.(jpe?g|png|gif|webp|avif|bmp)$/i.test(asset.file?.name ?? '') ? 'photo' : 'video';
+}
+
+export function migrateTimeline(project) {
+  const assets = new Map(project.media.map(asset => [asset.id,asset]));
+  let start = 0;
+  const clips = project.shots.map(({id,start:sourceStart,length,rate = 1,...appearance},index) => {
+    const clip = {id:'legacy-clip-' + index,kind:assetKind(assets.get(id) ?? {}),mediaId:id,
+      start,length,sourceStart,rate,appearance};
+    start += length;
+    return clip;
+  });
+  const tracks = [{id:'legacy-video',type:'video',name:'Main video',clips}];
+  for (const type of ['music','narration']) {
+    const mediaId = 'legacy-source-' + type;
+    if (!project.audioAssets?.some(asset => asset.id === mediaId)) continue;
+    const offset = type === 'narration' ? Math.max(0,Number(project.output?.['narration-start']) || 0) : 0;
+    tracks.push({id:'legacy-' + type,type,name:trackLabels[type],clips:start-offset >= minLength ? [{
+      id:'legacy-' + type + '-clip',kind:type,mediaId,start:offset,length:start-offset,sourceStart:0,rate:1
+    }] : []});
+  }
+  return {enabled:false,customized:false,tracks:tracks.map(track => ({...track,locked:false,muted:false,visible:true}))};
+}
+
+export function validateTimeline(timeline,project) {
+  const fail = () => { throw new Error('The multitrack timeline has invalid tracks, timing or media references.'); };
+  if (typeof timeline?.enabled !== 'boolean' || typeof timeline.customized !== 'boolean' ||
+      (timeline.enabled && !timeline.customized) || !Array.isArray(timeline.tracks) || timeline.tracks.length > 64) fail();
+  const ids = new Set();
+  const assets = new Map(project.media.map(asset => [asset.id,asset]));
+  const audioAssets = new Map();
+  if (project.audioAssets !== undefined && !Array.isArray(project.audioAssets)) fail();
+  for (const asset of project.audioAssets ?? []) {
+    if (!isId(asset?.id) || !audio(asset.kind) || !asset.file || audioAssets.has(asset.id) ||
+        (asset.duration != null && (!finite(asset.duration) || asset.duration <= 0))) fail();
+    audioAssets.set(asset.id,asset);
+  }
+  for (const track of timeline.tracks) {
+    if (!isId(track?.id) || ids.has(track.id) || !Object.hasOwn(trackLabels,track.type) ||
+        !isId(track.name) || ![track.locked,track.muted,track.visible].every(value => typeof value === 'boolean') ||
+        !Array.isArray(track.clips) || track.clips.length > 5000) fail();
+    ids.add(track.id);
+    for (const clip of track.clips) {
+      if (!isId(clip?.id) || ids.has(clip.id) || !trackAccepts(track.type,clip.kind) ||
+          ![clip.start,clip.length,clip.sourceStart].every(finite) || clip.start < 0 ||
+          clip.length <= 0 || clip.start+clip.length > maxTime || clip.sourceStart < 0 ||
+          clip.sourceStart+clip.length*clip.rate > maxTime || !rates.includes(clip.rate)) fail();
+      ids.add(clip.id);
+      if (visualTrack(clip.kind)) {
+        const asset = assets.get(clip.mediaId);
+        const data = clip.appearance;
+        const numeric = ['rotation','frameScale','frameX','frameY','brightness','contrast','saturation',
+          'motionStart','motionEnd','volume'];
+        if (!asset || assetKind(asset) !== clip.kind || (clip.kind === 'video' &&
+            (!finite(asset.duration) || clip.sourceStart+clip.length*clip.rate > asset.duration+.02)) ||
+            (data != null && (typeof data !== 'object' || Array.isArray(data) ||
+              !numeric.every(key => data[key] == null || finite(data[key])) ||
+              (data.caption != null && typeof data.caption !== 'string')))) fail();
+      } else if (audio(clip.kind)) {
+        const asset = audioAssets.get(clip.mediaId);
+        if (asset?.kind !== clip.kind || clip.rate !== 1 ||
+            (finite(asset.duration) && clip.sourceStart+clip.length > asset.duration+.02)) fail();
+      } else if (typeof clip.text !== 'string' || clip.text.length > 500 || clip.rate !== 1) fail();
+    }
+  }
+  return timeline;
+}
+
+export function timelineDuration(timeline) {
+  return timeline.tracks.reduce((end,track) =>
+    track.clips.reduce((latest,clip) => Math.max(latest,clip.start+clip.length),end),0);
+}
+
+// The first row is the highest layer. Later clips in the same row take precedence.
+export function compositionAt(timeline,time) {
+  const duration = timelineDuration(timeline);
+  const at = time === duration ? Math.max(0,time-.000001) : time;
+  const frames = {visual:[],audio:[]};
+  for (const track of [...timeline.tracks].reverse()) {
+    if (!track.visible) continue;
+    for (const clip of track.clips) {
+      const offset = at-clip.start;
+      if (offset < 0 || offset >= clip.length) continue;
+      const sample = {clip,offset,sourceTime:clip.sourceStart+offset*clip.rate};
+      if (!audio(track.type)) frames.visual.push(sample);
+      if (!track.muted && (audio(track.type) || (clip.kind === 'video' && !clip.appearance?.muted))) {
+        frames.audio.push(sample);
+      }
+    }
+  }
+  return frames;
+}
+
+function trimRange(clip,head,tail) {
+  const {appearance,length} = clip;
+  if (appearance?.photoMotion && appearance.photoMotion !== 'none') {
+    const start = appearance.motionStart ?? 0;
+    const end = appearance.motionEnd ?? 1;
+    clip.appearance = {...appearance,motionStart:start+(end-start)*head/length,motionEnd:end-(end-start)*tail/length};
+  }
+  clip.start += head;
+  clip.sourceStart += head*clip.rate;
+  clip.length -= head+tail;
+  return clip;
+}
+
+export function editTimeline(timeline,operation,project) {
+  const next = structuredClone(timeline);
+  const {type,trackId,clipId} = operation;
+  const index = next.tracks.findIndex(track => track.id === trackId);
+  const track = next.tracks[index];
+  if (type === 'add-track') {
+    if (!Object.hasOwn(trackLabels,operation.kind)) throw new Error('Choose a supported track type.');
+    next.tracks.unshift({id:crypto.randomUUID(),type:operation.kind,name:trackLabels[operation.kind],
+      locked:false,muted:false,visible:true,clips:[]});
+  } else if (!track) {
+    throw new Error('Choose a timeline track.');
+  } else if (type === 'track-state' && ['locked','muted','visible'].includes(operation.key)) {
+    track[operation.key] = !track[operation.key];
+  } else if (track.locked) {
+    throw new Error('Unlock this track before editing it.');
+  } else if (type === 'delete-track') {
+    next.tracks.splice(index,1);
+  } else if (type === 'reorder-track') {
+    const destination = index+operation.step;
+    if (Math.abs(operation.step) !== 1 || !next.tracks[destination] || next.tracks[destination].locked) return timeline;
+    [next.tracks[index],next.tracks[destination]] = [next.tracks[destination],track];
+  } else if (type === 'add-clip') {
+    track.clips.push({...operation.clip,id:crypto.randomUUID()});
+  } else {
+    const clipIndex = track.clips.findIndex(clip => clip.id === clipId);
+    const clip = track.clips[clipIndex];
+    if (!clip) throw new Error('Choose a timeline clip.');
+    if (type === 'delete-clip') {
+      track.clips.splice(clipIndex,1);
+    } else if (type === 'edit-text' && clip.kind === 'text') {
+      clip.text = operation.text;
+    } else if (type === 'move') {
+      const target = next.tracks.find(row => row.id === operation.target);
+      if (!target || target.locked || !trackAccepts(target.type,clip.kind)) throw new Error('Choose an unlocked, compatible track.');
+      clip.start = operation.start;
+      if (target !== track) {
+        track.clips.splice(clipIndex,1);
+        target.clips.push(clip);
+      }
+    } else if (type === 'trim') {
+      const {head,tail} = operation;
+      if (![head,tail].every(finite) || head < 0 || tail < 0 || clip.length-head-tail < minLength) {
+        throw new Error('Leave at least 0.05 seconds in the clip.');
+      }
+      trimRange(clip,head,tail);
+    } else if (type === 'split') {
+      const offset = operation.time-clip.start;
+      if (!finite(offset) || offset < minLength || clip.length-offset < minLength) throw new Error('Move the playhead inside the clip to split it.');
+      const right = trimRange({...clip,id:crypto.randomUUID()},offset,0);
+      trimRange(clip,0,clip.length-offset);
+      track.clips.splice(clipIndex+1,0,right);
+    } else {
+      throw new Error('Unsupported timeline edit.');
+    }
+  }
+  return validateTimeline(next,project);
+}

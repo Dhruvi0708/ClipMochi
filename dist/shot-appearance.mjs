@@ -53,7 +53,7 @@ export function appearanceControls(shot,onChange,framingControls) {
   return section;
 }
 
-export function drawShotImage(context,visual,shot,preset,opacity,offset = 0) {
+export function drawShotImage(context,visual,shot,preset,opacity,offset = 0,background = true) {
   const {width,height} = context.canvas;
   const {fit,flip,rotation = 0,effect} = shot;
   const [frameScale,frameX,frameY] = animatedFraming(shot,offset);
@@ -67,8 +67,10 @@ export function drawShotImage(context,visual,shot,preset,opacity,offset = 0) {
   const h = sourceHeight*base*frameScale/100;
   const travelX = Math.abs(width-(swap ? h : w))/2;
   const travelY = Math.abs(height-(swap ? w : h))/2;
-  context.fillStyle = '#181423';
-  context.fillRect(0,0,width,height);
+  if (background) {
+    context.fillStyle = '#181423';
+    context.fillRect(0,0,width,height);
+  }
   const filters = [preset.filter];
   for (const [key,, , ,initial] of colors) {
     const filter = key === 'saturation' ? 'saturate' : key;

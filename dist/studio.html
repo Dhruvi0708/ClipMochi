@@ -162,11 +162,31 @@
   </section>
 </details>
 <h3>Timeline</h3>
+<div id="multitrack-editor" class="multitrack">
+  <button class="button secondary" id="multitrack-toggle" type="button" aria-expanded="false" aria-controls="multitrack-workspace">Open multitrack editor</button>
+  <section id="multitrack-workspace" aria-label="Multitrack timeline" hidden>
+    <p class="hint">The multitrack cut starts from your sequential cut. Each keeps its own edits and shares the source library and subtitles.</p>
+    <div class="multitrack-tools">
+      <label for="track-type">Track type</label><select id="track-type"></select>
+      <button class="button secondary" type="button" id="track-add">Add track</button>
+      <label for="multitrack-zoom">Timeline zoom</label>
+      <select id="multitrack-zoom"><option value="1">Fit</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+    </div>
+    <div class="multitrack-scroll" tabindex="0" role="region" aria-label="Track lanes">
+      <div id="multitrack-lanes"></div>
+    </div>
+    <div id="multitrack-inspector" class="multitrack-tools"></div>
+    <p class="hint">Drag clips or enter a start time. Arrow keys nudge a clip by 0.1 s. Press S to split or Delete to remove the focused clip. Use Ctrl or Command + Z to undo, and hold Shift to redo.</p>
+    <p class="hint">Multitrack supports playback and PNG previews. Video and WAV rendering are available in the sequential editor.</p>
+    <p class="hint" id="multitrack-status" role="status"></p>
+  </section>
+</div>
 <div class="timeline-tools">
   <div class="timeline-scrub"><label for="scrub">Playhead</label><output id="scrub-time" for="scrub">0.00 / 0.00 s</output>
   <input id="scrub" type="range" min="0" max="0" value="0" step="0.01" disabled></div>
   <div class="timeline-actions"><button class="button secondary" id="split" disabled>Split at playhead</button><button class="button secondary" id="undo" disabled>Undo</button><button class="button secondary" id="redo" disabled>Redo</button></div>
 </div>
+<div id="sequential-timeline">
 <div class="shot-strip" id="shot-strip" hidden>
   <div class="shot-strip-header"><label for="timeline-zoom">Timeline zoom</label>
     <select id="timeline-zoom"><option value="1">Fit</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
@@ -180,6 +200,7 @@
   <p class="hint" id="shot-track-help">Select a shot to preview it. Reorder with drag and drop or Alt + arrow keys.</p>
 </div>
 <p class="hint">Preview, reorder, or trim shots. Use + in the media list to add a shot.</p><ol id="timeline"></ol>
+</div>
 <section class="caption-panel" aria-labelledby="caption-title">
   <h3 id="caption-title">Subtitles</h3>
   <p class="hint">Set subtitle times in seconds from the start of the film.</p>

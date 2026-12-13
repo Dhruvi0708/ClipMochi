@@ -1,11 +1,12 @@
 import {readSnapshot} from './project/schema.mjs';
+import {timelineDuration} from './project/multitrack.mjs';
 import {packStorageFiles,restoreStorageFiles} from './project/storage-files.mjs';
 
 let connection;
 let useBufferedFiles = false;
 
 function restoreSnapshot(snapshot) {
-  return restoreStorageFiles(readSnapshot(snapshot));
+  return readSnapshot(restoreStorageFiles(snapshot));
 }
 
 async function writeWithFiles(snapshots,write) {
@@ -25,7 +26,8 @@ function summary(id,project) {
     title:project.values?.[0]?.trim() || 'Untitled film',
     updatedAt:project.updatedAt ?? 0,
     assets:project.media?.length ?? 0,
-    duration:project.shots?.reduce((total,shot) => total+shot.length,0) ?? 0
+    duration:project.timeline?.enabled ? timelineDuration(project.timeline) :
+      (project.shots?.reduce((total,shot) => total+shot.length,0) ?? 0)
   };
 }
 
@@ -147,7 +149,7 @@ export function createAlternateProject(snapshot,title,{prompt,style,ratio},shots
   return writeWithFiles([snapshot],([project]) => transaction('readwrite',(projects,summaries) => {
     const id = crypto.randomUUID();
     writeRecords(projects,summaries,id,{
-      ...project,values:[title,prompt,style,ratio],shots,captions:[],narration:undefined,
+      ...project,values:[title,prompt,style,ratio],shots,timeline:undefined,audioAssets:undefined,captions:[],narration:undefined,
       archived:false,revision:1,updatedAt:Date.now()
     });
     return id;
@@ -181,8 +183,9 @@ export function projectVersions(projectId) {
     const entries = await requested(versions.index('project').getAll(projectId));
     return entries.map(({id,label,createdAt,snapshot}) => ({
       id,label,createdAt,
-      shots:snapshot.shots.length,
-      duration:snapshot.shots.reduce((total,shot) => total+shot.length,0)
+      shots:snapshot.timeline?.enabled ? snapshot.timeline.tracks.reduce((count,track) => count+track.clips.length,0) :
+        snapshot.shots.length,
+      duration:summary(id,snapshot).duration
     })).sort((a,b) => b.createdAt-a.createdAt);
   },true);
 }

@@ -24,6 +24,10 @@ import {createProjectRecovery} from './project/project-recovery.mjs';
 import {prepareBackup} from './project/backup.mjs';
 import {storageMessage} from './project/schema.mjs';
 import {createTextRecovery} from './project/text-recovery.mjs';
+import {editTimeline,migrateTimeline,timelineDuration,validateTimeline} from './project/multitrack.mjs';
+import {connectMultitrack} from './multitrack-ui.mjs';
+import {createMultitrackPreview} from './multitrack-preview.mjs';
+import {waveDuration} from './project/wave-duration.mjs';
 
 const byId = id => document.getElementById(id);
 const screen = byId('screen');
@@ -43,6 +47,8 @@ const formats = supportedFormats(window.MediaRecorder);
 const voiceFormat = microphoneFormat(window.MediaRecorder);
 let media = [];
 let shots = [];
+let timeline;
+let audioAssets = [];
 let captions = [];
 let transcription;
 let storyPlanning;
@@ -80,7 +86,7 @@ function activeCurve() {
 function projectSnapshot() {
   return {
     media:media.map(({url,...item}) => ({...item})),
-    shots: shots.map(shot => ({...shot})), values: fields.map(id => byId(id).value),
+    shots: shots.map(shot => ({...shot})), timeline, audioAssets, values: fields.map(id => byId(id).value),
     music: soundtrack, captions:captions.map(cue => ({...cue})), showSubtitles, subtitleStyle,
     output:Object.fromEntries(outputFields.map(id => [id,byId(id).value])),
     musicFade:byId('music-fade').checked,
@@ -160,24 +166,25 @@ function updateOutputDetails() {
   byId('narration-name').textContent = narration?.name || '';
 }
 function controls() {
-  byId('cut').disabled = busy || !media.length;
+  const advanced = Boolean(timeline?.enabled);
+  byId('cut').disabled = busy || advanced || !media.length;
   byId('analyze-beats').disabled = busy || !soundtrack;
-  byId('snap-beats').disabled = busy || shots.length < 2 || (beatAnalysis?.beats.length ?? 0) < 2;
-  byId('run-review').disabled = busy || !shots.length;
-  byId('apply-command').disabled = busy || !shots.length;
-  byId('cut-command').disabled = busy || !shots.length;
-  byId('generate-story').disabled = busy || media.length < 2;
+  byId('snap-beats').disabled = busy || advanced || shots.length < 2 || (beatAnalysis?.beats.length ?? 0) < 2;
+  byId('run-review').disabled = busy || advanced || !shots.length;
+  byId('apply-command').disabled = busy || advanced || !shots.length;
+  byId('cut-command').disabled = busy || advanced || !shots.length;
+  byId('generate-story').disabled = busy || advanced || media.length < 2;
   byId('cancel-story').hidden = !storyPlanning;
   byId('cancel-story').disabled = storyPlanning?.signal.aborted ?? false;
-  byId('apply-story').disabled = busy;
+  byId('apply-story').disabled = busy || advanced;
   byId('story-duration').disabled = busy;
   byId('create-alternate').disabled = busy || !media.length;
   byId('alternate-style').disabled = busy;
-  byId('scrub').disabled = busy || !shots.length;
   byId('undo').disabled = busy || (!editHistory.canUndo && textSaveTimer === undefined);
   byId('redo').disabled = busy || !editHistory.canRedo || textSaveTimer !== undefined;
   byId('backup-project').disabled = busy;
   const duration = durationOfCut();
+  byId('scrub').disabled = busy || duration === 0;
   byId('add-caption').disabled = busy || playhead >= duration;
   const hasSubtitles = captions.some(cue => cue.text.trim() && (duration === 0 || cue.start < duration));
   byId('save-srt').disabled = busy || !hasSubtitles;
@@ -185,21 +192,21 @@ function controls() {
   byId('import-captions').disabled = busy;
   byId('caption-language').disabled = busy;
   const hasSourceAudio = shots.some(shotHasAudio);
-  byId('auto-captions').disabled = busy || !hasSourceAudio;
+  byId('auto-captions').disabled = busy || advanced || !hasSourceAudio;
   byId('cancel-captions').hidden = !transcription;
   byId('cancel-captions').disabled = transcription?.signal.aborted ?? false;
   byId('burn-captions').disabled = busy;
-  const selection = shotAt(playhead);
+  const selection = advanced ? undefined : shotAt(playhead);
   updateReplacementTarget(selection);
   byId('split').disabled = busy || !selection || selection.offset < .15 || selection.shot.length - selection.offset < .15;
-  byId('play').disabled = busy || !shots.length;
-  byId('export').disabled = busy || !shots.length;
-  byId('export-thumbnail').disabled = busy || !shots.length;
+  byId('play').disabled = busy || duration === 0;
+  byId('export').disabled = busy || advanced || !shots.length;
+  byId('export-thumbnail').disabled = busy || duration === 0;
   const usableMusic = soundtrack && Number(byId('music-volume').value) > 0;
   const usableClipAudio = Number(byId('clip-volume').value) > 0 && hasSourceAudio;
   const voice = voiceSettings();
   const usableVoice = voice.file && voice.start < duration && voice.volume > 0;
-  byId('export-audio').disabled = busy || !shots.length || !(usableMusic || usableClipAudio || usableVoice);
+  byId('export-audio').disabled = busy || advanced || !shots.length || !(usableMusic || usableClipAudio || usableVoice);
   byId('record-voice').disabled = busy || !voiceFormat || !navigator.mediaDevices?.getUserMedia || playhead >= duration;
   byId('stop-voice').hidden = voiceRecorder?.state !== 'recording';
   for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #subtitle-appearance input, #subtitle-appearance select, #version-form input, #version-form button, #saved-versions button, #story-notes input, #remove-narration, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
@@ -207,6 +214,7 @@ function controls() {
   byId('media-search').disabled = byId('media-folder-filter').disabled = busy || !media.length;
   visualSearch.controls(busy,media.length > 0);
   shotTimeline.controls(busy);
+  multitrackUI.controls(busy);
 }
 function setBusy(value) {
   busy = value;
@@ -353,6 +361,81 @@ async function analyze(file,folder) {
 const mediaSearch = byId('media-search');
 const visualSearch = connectVisualSearch({openVisual,seek,assets:() => media,onAdd:addMediaToTimeline,setBusy});
 const shotTimeline = connectShotTimeline({seek:seekShot,reorder:moveShot});
+const multitrackUI = connectMultitrack({
+  state:() => ({timeline,project:{media,audioAssets},playhead,busy}),
+  seek:setPlayhead,history:restoreEdit,
+  async importAudio(file,kind) {
+    if (busy || !timeline?.enabled) return;
+    const player = new Audio();
+    const url = URL.createObjectURL(file);
+    setBusy(true);
+    try {
+      let duration = await waveDuration(file);
+      if (duration === undefined) {
+        player.preload = 'metadata';
+        await waitFor(player,'loadedmetadata',() => { player.src = url; });
+        duration = player.duration;
+      }
+      if (!Number.isFinite(duration) || duration <= 0) throw new Error('This audio file has no readable duration.');
+      audioAssets = [...audioAssets,{id:crypto.randomUUID(),kind,file,duration}];
+      updateMultitrack();
+    } catch {
+      throw new Error('This browser could not read the selected audio source.');
+    } finally {
+      player.removeAttribute('src');
+      player.load();
+      URL.revokeObjectURL(url);
+      setBusy(false);
+    }
+  },
+  commit(operation) {
+    if (busy || !timeline?.enabled) return;
+    const next = editTimeline(timeline,operation,projectSnapshot());
+    if (next === timeline) return;
+    timeline = next;
+    updateMultitrack();
+  },
+  toggle() {
+    if (busy) return;
+    try {
+      const project = projectSnapshot();
+      if (!timeline) {
+        project.audioAssets = ['music','narration'].filter(kind => project[kind])
+          .map(kind => ({id:'legacy-source-' + kind,kind,file:project[kind]}));
+      }
+      timeline = validateTimeline({...(timeline ?? migrateTimeline(project)),enabled:!timeline?.enabled,customized:true},project);
+      audioAssets = project.audioAssets;
+      releasePreview();
+      multitrackPreview.clear();
+      if (!timeline.enabled && !shots.length) {
+        context.clearRect(0,0,screen.width,screen.height);
+        byId('empty').hidden = false;
+      }
+      updateMultitrack();
+    } catch (error) {
+      status(error.message);
+    }
+  }
+});
+
+function updateMultitrack() {
+  byId('storyboard').hidden = timeline?.enabled || !shots.length;
+  refreshPlayhead();
+  multitrackUI.render();
+  save();
+  updateOutputDetails();
+  requestFrame();
+}
+
+function removeTimelineSource(match) {
+  if (!timeline) return true;
+  if (timeline.tracks.some(track => track.locked && track.clips.some(match))) {
+    status('Unlock the tracks that use this source before removing it.');
+    return false;
+  }
+  timeline = {...timeline,tracks:timeline.tracks.map(track => ({...track,clips:track.clips.filter(clip => !match(clip))}))};
+  return true;
+}
 const mediaDetails = connectMediaDetails((item,label,folder) => {
   item.label = label === item.file.name ? '' : label;
   item.folder = folder;
@@ -368,6 +451,23 @@ function shotHasAudio(shot) {
 }
 
 function addMediaToTimeline(item,time) {
+  if (timeline?.enabled) {
+    const kind = item.isPhoto ? 'photo' : 'video';
+    const track = timeline.tracks.find(track => !track.locked && (track.type === kind || track.type === 'video'));
+    if (!track) {
+      status('Add an unlocked ' + kind + ' track first.');
+      return;
+    }
+    const sourceStart = item.isPhoto ? 0 : Math.max(0,Math.min(time ?? 0,item.duration-.05));
+    const clip = {kind,mediaId:item.id,start:playhead,sourceStart,rate:1,
+      length:Math.min(3,item.isPhoto ? 3 : item.duration-sourceStart)};
+    try {
+      timeline = editTimeline(timeline,{type:'add-clip',clip,trackId:track.id},projectSnapshot());
+      updateMultitrack();
+      status('Added ' + mediaName(item) + ' to ' + track.name + '.');
+    } catch (error) { status(error.message); }
+    return;
+  }
   playhead = durationOfCut();
   const source = item.isPhoto || time === undefined ? item : {...item,highlight:time,scene:undefined};
   shots.push(draftShot(source,presets[byId('style').value].seconds));
@@ -433,6 +533,7 @@ function button(symbol, label, handler) {
   return element;
 }
 function durationOfCut() {
+  if (timeline?.enabled) return timelineDuration(timeline);
   return shots.reduce((time,shot) => time + shot.length,0);
 }
 function shotAt(time) {
@@ -453,6 +554,7 @@ function refreshPlayhead() {
   byId('scrub-time').textContent = playhead.toFixed(2) + ' / ' + duration.toFixed(2) + ' s';
   const index = shotAt(playhead)?.index;
   shotTimeline.setPosition(playhead,duration,index);
+  multitrackUI.setPosition(playhead);
   Array.from(byId('timeline').children).forEach((row,number) => {
     row.classList.toggle('current-shot',number === index);
   });
@@ -550,6 +652,7 @@ function renderLibrary() {
     edit.id = 'media-details-' + item.id;
     actions.append(edit,pin,button('+','Add ' + label + ' to timeline',() => addMediaToTimeline(item)),
       button('×','Remove ' + label,() => {
+        if (!removeTimelineSource(clip => clip.mediaId === item.id)) return;
         URL.revokeObjectURL(item.url);
         media = media.filter(asset => asset !== item);
         visualSearch.remove(item.id);
@@ -685,11 +788,12 @@ function render() {
   renderStoryNotes();
   drawBeatWave();
   refreshPlayhead();
+  multitrackUI.render();
   updateOutputDetails();
 }
 function renderStoryboard() {
   const panel = byId('storyboard');
-  panel.hidden = !shots.length;
+  panel.hidden = timeline?.enabled || !shots.length;
   const board = byId('storyboard-scenes');
   board.replaceChildren();
   let at = 0;
@@ -1057,6 +1161,13 @@ async function stillTransition({shot,index,offset},preset,width,height,useCache)
 }
 let previewVisual;
 let previewAsset;
+const multitrackPreview = createMultitrackPreview({openVisual,seek});
+
+function paintMultitrack(renderer,target,time) {
+  const subtitle = showSubtitles ? subtitlesAt(captions,time) : '';
+  return renderer.paint(target,timeline,media,time,presets[byId('style').value],subtitle,subtitleStyle);
+}
+
 function releasePreview() {
   if (previewVisual instanceof HTMLVideoElement) {
     previewVisual.removeAttribute('src');
@@ -1067,15 +1178,28 @@ function releasePreview() {
 }
 function requestFrame() {
   previewRequest++;
-  if (!scrubbing && !busy && shots.length) void drawStill();
+  if (!scrubbing && !busy && (timeline?.enabled || shots.length)) void drawStill();
 }
 async function drawStill() {
   scrubbing = true;
   try {
-    while (!busy && shots.length && paintedRequest !== previewRequest) {
+    while (!busy && (timeline?.enabled || shots.length) && paintedRequest !== previewRequest) {
       const revision = previewRequest;
       paintedRequest = revision;
       const time = playhead;
+      if (timeline?.enabled) {
+        const [width,height] = previewFrames[byId('ratio').value];
+        try {
+          if (screen.width !== width || screen.height !== height) {
+            screen.width = width;
+            screen.height = height;
+          }
+          byId('empty').hidden = await paintMultitrack(multitrackPreview,context,time);
+        } catch (error) {
+          if (revision === previewRequest) status(error.message || 'Could not preview that frame.');
+        }
+        continue;
+      }
       const selection = shotAt(time);
       const {shot,offset} = selection;
       const item = media.find(asset => asset.id === shot.id);
@@ -1108,22 +1232,29 @@ async function drawStill() {
   }
 }
 async function exportThumbnail() {
-  const selection = shotAt(playhead);
-  if (busy || !selection) return;
+  const advanced = timeline?.enabled;
+  const selection = advanced ? undefined : shotAt(playhead);
+  if (busy || (!selection && (!advanced || !durationOfCut()))) return;
   const time = playhead;
-  const {shot,offset} = selection;
-  const item = media.find(asset => asset.id === shot.id);
   setBusy(true);
   let visual;
+  const renderer = advanced ? createMultitrackPreview({openVisual,seek}) : undefined;
   try {
     status('Preparing your thumbnail…');
-    visual = await openVisual(item.url,item.isPhoto);
-    if (!item.isPhoto) await seek(visual,sourceFrame(shot,offset,item));
     const frame = document.createElement('canvas');
     [frame.width,frame.height] = renderDimensions(byId('ratio').value,byId('resolution').value);
-    const preset = presets[byId('style').value];
-    const composition = await stillTransition(selection,preset,frame.width,frame.height,false);
-    paint(visual,shot,offset,preset,time,{...composition,target:frame.getContext('2d')});
+    const target = frame.getContext('2d');
+    if (advanced) {
+      await paintMultitrack(renderer,target,time);
+    } else {
+      const {shot,offset} = selection;
+      const item = media.find(asset => asset.id === shot.id);
+      visual = await openVisual(item.url,item.isPhoto);
+      if (!item.isPhoto) await seek(visual,sourceFrame(shot,offset,item));
+      const preset = presets[byId('style').value];
+      const composition = await stillTransition(selection,preset,frame.width,frame.height,false);
+      paint(visual,shot,offset,preset,time,{...composition,target});
+    }
     const file = await new Promise(resolve => frame.toBlob(resolve,'image/png'));
     if (!file) throw new Error('This browser could not create a PNG.');
     const href = URL.createObjectURL(file);
@@ -1137,7 +1268,8 @@ async function exportThumbnail() {
   } catch (error) {
     status(error.message || 'Could not export the selected frame.');
   } finally {
-    if (!item.isPhoto && visual) {
+    renderer?.clear();
+    if (visual instanceof HTMLVideoElement) {
       visual.removeAttribute('src');
       visual.load();
     }
@@ -1147,7 +1279,51 @@ async function exportThumbnail() {
 }
 
 let cancelPlayback;
-async function playSequence(record) {
+async function playMultitrack() {
+  const duration = durationOfCut();
+  if (busy || !duration) return;
+  let cancelled = false;
+  const renderer = createMultitrackPreview({openVisual,seek});
+  const cancelWhenHidden = () => { if (document.hidden) cancelPlayback?.(); };
+  multitrackPreview.clear();
+  cancelPlayback = () => { cancelled = true; renderer.stopAudio(); };
+  document.addEventListener('visibilitychange',cancelWhenHidden);
+  setBusy(true);
+  byId('play').disabled = false;
+  byId('play').textContent = 'Stop preview';
+  const from = playhead >= duration-.01 ? 0 : playhead;
+  const started = performance.now();
+  const levels = {...audioSettings(),narration:voiceSettings().volume};
+  const [width,height] = previewFrames[byId('ratio').value];
+  screen.width = width;
+  screen.height = height;
+  try {
+    while (!cancelled) {
+      playhead = Math.min(duration,from+(performance.now()-started)/1000);
+      refreshPlayhead();
+      byId('play').disabled = false;
+      if (playhead >= duration) break;
+      renderer.syncAudio(timeline,media,audioAssets,levels,playhead,status);
+      byId('empty').hidden = await paintMultitrack(renderer,context,playhead);
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+  } catch (error) {
+    status(error.message || 'Could not play this multitrack preview.');
+  } finally {
+    renderer.clear();
+    cancelPlayback = undefined;
+    document.removeEventListener('visibilitychange',cancelWhenHidden);
+    byId('play').textContent = 'Preview';
+    setBusy(false);
+    requestFrame();
+  }
+}
+
+async function playSequence(record,retryFormat) {
+  if (timeline?.enabled) {
+    if (!record) await playMultitrack();
+    return;
+  }
   if (busy || !shots.length) return;
   const levels = audioSettings();
   const voice = voiceSettings();
@@ -1157,7 +1333,7 @@ async function playSequence(record) {
   const useVoice = voice.file && voice.volume > 0 && voice.start < cutDuration;
   const availableFormats = supportedFormats(window.MediaRecorder,Boolean(useMusic || useClipAudio || useVoice));
   const choice = byId('video-format').value;
-  const format = choice === 'auto' ? availableFormats.keys().next().value : choice;
+  const format = retryFormat ?? (choice === 'auto' ? availableFormats.keys().next().value : choice);
   const selectedMime = availableFormats.get(format);
   if (record && (!selectedMime || !screen.captureStream)) {
     status('Video export is unavailable in this browser. Try a current desktop browser.');
@@ -1197,6 +1373,7 @@ async function playSequence(record) {
   let recording;
   let stopTimer;
   let activeVideo;
+  let fallbackFormat;
   let pausedForVisibility = false;
   const checkVisibility = () => {
     if (document.hidden && record) {
@@ -1279,13 +1456,17 @@ async function playSequence(record) {
       const fade = fadeEdge(shot,shotStart);
       if (activeVideo) await activeVideo.play();
       await new Promise(resolve => {
-        const start = performance.now();
+        let firstFrame;
         const draw = time => {
-          const elapsed = audio ? Math.max(0,audio.currentTime-audioStart-shotStart) : (time-start)/1000;
-          if (cancelled || elapsed >= shot.length) { resolve(); return; }
-          const timeInCut = shotStart + elapsed;
-          const opacity = fade ? fadeThroughBlack(elapsed,shot.length,fade) : 1;
-          paint(visual,shot,elapsed,preset,timeInCut,{opacity,outgoing,transition,progress:blend ? elapsed/blend : 1});
+          const first = firstFrame === undefined;
+          firstFrame ??= time;
+          const elapsed = audio ? Math.max(0,audio.currentTime-audioStart-shotStart) : (time-firstFrame)/1000;
+          if (cancelled || (!first && elapsed >= shot.length)) { resolve(); return; }
+          const offset = Math.min(elapsed,shot.length);
+          const timeInCut = shotStart + offset;
+          const opacity = fade ? fadeThroughBlack(offset,shot.length,fade) : 1;
+          paint(visual,shot,offset,preset,timeInCut,{opacity,outgoing,transition,progress:blend ? offset/blend : 1});
+          if (first && record) stream.getVideoTracks()[0]?.requestFrame?.();
           requestAnimationFrame(draw);
         };
         requestAnimationFrame(draw);
@@ -1301,8 +1482,12 @@ async function playSequence(record) {
     })]);
     if (cancelled) {
       status(pausedForVisibility ? 'Export stopped because the tab was hidden. Keep the studio visible while rendering.' : 'Playback stopped.');
+    } else if (record && !file?.size) {
+      if (choice === 'auto' && !retryFormat) {
+        fallbackFormat = [...availableFormats.keys()].find(candidate => candidate !== format);
+      }
+      if (!fallbackFormat) throw new Error('The browser produced an empty video. Try another video format.');
     } else if (record) {
-      if (!file?.size) throw new Error('The browser produced an empty video. Try exporting again.');
       downloadUrl = URL.createObjectURL(file);
       const link = byId('download');
       link.href = downloadUrl;
@@ -1332,6 +1517,7 @@ async function playSequence(record) {
     byId('play').textContent = 'Preview';
     setBusy(false);
   }
+  if (fallbackFormat) await playSequence(true,fallbackFormat);
 }
 
 async function downloadAudio() {
@@ -1450,6 +1636,7 @@ byId('music').addEventListener('change',event => {
   event.target.value = '';
   updateOutputDetails();
   controls();
+  multitrackUI.render();
   save();
 });
 byId('remove-music').addEventListener('click',() => {
@@ -1457,7 +1644,9 @@ byId('remove-music').addEventListener('click',() => {
   clearBeatAnalysis();
   updateOutputDetails();
   controls();
+  multitrackUI.render();
   save();
+  requestFrame();
   byId('music').focus();
 });
 for (const id of outputFields) {
@@ -1516,6 +1705,7 @@ byId('narration-file').addEventListener('change',event => {
   byId('voice-status').textContent = 'Voice-over added.';
   updateOutputDetails();
   controls();
+  multitrackUI.render();
   save();
 });
 byId('remove-narration').addEventListener('click',() => {
@@ -1523,7 +1713,9 @@ byId('remove-narration').addEventListener('click',() => {
   byId('voice-status').textContent = 'Voice-over removed.';
   updateOutputDetails();
   controls();
+  multitrackUI.render();
   save();
+  requestFrame();
   byId('narration-file').focus();
 });
 byId('record-voice').addEventListener('click',() => void recordVoice());
@@ -1808,6 +2000,9 @@ function loadProjectState(saved) {
   renderProposal();
   if (replacementTarget) clearReplacementOptions();
   shots = saved.shots;
+  timeline = saved.timeline?.customized ? saved.timeline : undefined;
+  audioAssets = saved.audioAssets ?? [];
+  multitrackPreview.clear();
   captions = saved.captions ?? [];
   showSubtitles = saved.showSubtitles ?? true;
   byId('burn-captions').checked = showSubtitles;
