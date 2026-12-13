@@ -1,0 +1,133 @@
+import {compositionLayers,enforceOverlap,timelineDuration} from './project/multitrack.mjs';
+import {connectSpeech} from './narration.mjs';
+import {musicLevel} from './export-settings.mjs';
+import {encodeWave} from './audio-export.mjs';
+import {animatedValue} from './project/clip-animation.mjs';
+import {waveInfo} from './project/wave-duration.mjs';
+
+const maxDecodedBytes = 256*1024*1024;
+const sampleRate = 44100;
+
+async function decodeAudio(context,file) {
+  const wave = await waveInfo(file);
+  try {
+    // PCM WAV stays usable on browser builds that only provide the Web Audio mixer.
+    if (wave?.codec !== 1 || wave.bits !== 16 || wave.channels > 2 || wave.blockAlign !== wave.channels*2 ||
+        wave.size*2 > maxDecodedBytes) return await context.decodeAudioData(await file.arrayBuffer());
+    const data = new DataView(await file.slice(wave.start,wave.start+wave.size).arrayBuffer());
+    const buffer = context.createBuffer(wave.channels,wave.size/wave.blockAlign,wave.sampleRate);
+    for (let channel = 0; channel < wave.channels; channel++) {
+      const samples = buffer.getChannelData(channel);
+      for (let i = 0; i < samples.length; i++) samples[i] = data.getInt16(i*wave.blockAlign+channel*2,true)/32768;
+    }
+    return buffer;
+  } catch { return undefined; }
+}
+
+export function audibleClips(timeline,media,levels) {
+  const visual = new Map(media.map(item => [item.id,item]));
+  return compositionLayers(timeline).audio.filter(clip =>
+    clip.kind === 'video' ? levels.clip > 0 && visual.get(clip.mediaId)?.hasAudio !== false :
+      levels[clip.kind] > 0);
+}
+
+export function clipGainAt(clip,local,levels,narration = []) {
+  const source = clip.kind === 'video' ? 'clip' : clip.kind;
+  const volume = animatedValue(clip,'volume',local)/100;
+  if (clip.kind !== 'music') return levels[source]*volume;
+  const at = clip.start+local;
+  let duck = 0;
+  for (const voice of narration) {
+    const attack = (at-voice.start+.12)/.12;
+    const release = (voice.start+voice.playLength+.23-at)/.23;
+    duck = Math.max(duck,Math.min(1,attack,release));
+  }
+  return musicLevel(levels.music,local,clip.length,levels.fade)*volume*(1-.68*duck);
+}
+
+export async function prepareMultitrackAudio(context,{timeline,media,audioAssets,levels,signal}) {
+  const clips = audibleClips(timeline,media,levels);
+  enforceOverlap(clips,'audio');
+  const sources = new Map([...media,...audioAssets].map(item => [item.id,item]));
+  const buffers = new Map();
+  const entries = [];
+  let bytes = 0;
+  let skipped = 0;
+  for (const clip of clips) {
+    signal?.throwIfAborted();
+    if (!buffers.has(clip.mediaId)) {
+      const file = sources.get(clip.mediaId)?.file;
+      if (file?.size > maxDecodedBytes) throw new Error('An audio source is too large for the browser mixer.');
+      const buffer = file && await decodeAudio(context,file);
+      signal?.throwIfAborted();
+      if (buffer) {
+        bytes += buffer.length*buffer.numberOfChannels*4;
+        if (bytes > maxDecodedBytes) throw new Error('This cut exceeds the browser audio memory limit.');
+      }
+      buffers.set(clip.mediaId,buffer);
+    }
+    const buffer = buffers.get(clip.mediaId);
+    if (!buffer) {
+      skipped++;
+      continue;
+    }
+    const playLength = Math.min(clip.length,(buffer.duration-clip.sourceStart)/clip.rate);
+    if (playLength > 0) entries.push({clip,buffer,playLength});
+  }
+  return {entries,skipped};
+}
+
+export function scheduleMultitrackAudio(context,destination,entries,levels,anchor,from = 0) {
+  if (!entries.length) return () => {};
+  const master = context.createDynamicsCompressor();
+  master.threshold.value = -3;
+  master.knee.value = 0;
+  master.ratio.value = 16;
+  master.connect(destination);
+  const narration = levels.duck ? entries.filter(({clip}) => clip.kind === 'narration')
+    .map(({clip,playLength}) => ({start:clip.start,playLength})) : [];
+  const nodes = [];
+  for (const {clip,buffer,playLength} of entries) {
+    const local = Math.max(0,from-clip.start);
+    if (local >= playLength) continue;
+    const when = anchor + Math.max(0,clip.start-from);
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    source.buffer = buffer;
+    source.playbackRate.value = clip.rate;
+    source.connect(gain);
+    connectSpeech(context,gain,master,levels.cleanup && clip.kind !== 'music');
+    const valueAt = offset => clipGainAt(clip,offset,levels,narration);
+    gain.gain.setValueAtTime(valueAt(local),when);
+    if (clip.keyframes?.volume?.length > 1 || clip.kind === 'music' && (levels.fade || narration.length)) {
+      // Short ramps approximate eased volume curves without scheduling one event per sample.
+      const points = Math.ceil((playLength-local)*50);
+      for (let i = 1; i <= points; i++) {
+        const offset = (playLength-local)*i/points;
+        gain.gain.linearRampToValueAtTime(valueAt(local+offset),when+offset);
+      }
+    }
+    source.start(when,clip.sourceStart+local*clip.rate,(playLength-local)*clip.rate);
+    nodes.push(source);
+  }
+  return () => {
+    for (const source of nodes) {
+      source.stop();
+      source.disconnect();
+    }
+    master.disconnect();
+  };
+}
+
+export async function renderMultitrackWav(options) {
+  const OfflineContext = globalThis.OfflineAudioContext ?? globalThis.webkitOfflineAudioContext;
+  if (typeof OfflineContext !== 'function') throw new Error('Offline WAV rendering is unavailable in this browser.');
+  const duration = timelineDuration(options.timeline);
+  const frames = Math.ceil(duration*sampleRate);
+  if (frames*2*4 > maxDecodedBytes) throw new Error('This cut is too long for browser WAV rendering.');
+  const context = new OfflineContext(2,frames,sampleRate);
+  const {entries,skipped} = await prepareMultitrackAudio(context,options);
+  if (!entries.length) throw new Error('No readable, unmuted audio in the multitrack cut.');
+  scheduleMultitrackAudio(context,context.destination,entries,options.levels,0);
+  return {file:encodeWave(await context.startRendering()),skipped};
+}

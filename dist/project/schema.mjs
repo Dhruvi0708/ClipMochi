@@ -1,6 +1,6 @@
 import {migrateTimeline,validateTimeline} from './multitrack.mjs';
 
-export const projectSchemaVersion = 2;
+export const projectSchemaVersion = 3;
 export const projectStyles = ['memory','cinematic','energetic','aesthetic','travel','professional','celebration','devotional','vintage'];
 export const projectRatios = ['wide','tall','square','portrait','classic','cinema'];
 
@@ -11,7 +11,7 @@ const string = value => typeof value === 'string';
 export function readSnapshot(value) {
   if (!object(value)) throw new Error('The project data is incomplete.');
   const version = value.schemaVersion ?? 0;
-  if (version !== 0 && version !== 1 && version !== projectSchemaVersion) {
+  if (![0,1,2,projectSchemaVersion].includes(version)) {
     throw new Error('This project requires a different version of ClipMochi.');
   }
   if (!Array.isArray(value.media) || !Array.isArray(value.shots) || !Array.isArray(value.values)) {

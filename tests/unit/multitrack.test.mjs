@@ -23,7 +23,7 @@ describe('multitrack project',() => {
     const original = legacy();
     const migrated = readSnapshot(original);
     const [first,second] = migrated.timeline.tracks[0].clips;
-    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.schemaVersion).toBe(3);
     expect(migrated.timeline.enabled).toBe(false);
     expect([first.start,second.start]).toEqual([0,2]);
     expect(compositionAt(migrated.timeline,.5).visual[0].sourceTime).toBe(2);

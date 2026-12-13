@@ -13,6 +13,7 @@ This inventory distinguishes working entry points seen in the source from capabi
 - Local projects, named versions, compare, restore, archive and duplicate. The foundation adds versioned snapshots, revision-checked edit recovery for saved sources and a project backup file containing original sources and saved versions.
 - Video export in browser-supported MP4 or WebM, audio mix export as WAV, and PNG frame export. The current interface offers 480p, 720p and 1080p options.
 - The Milestone 2 branch adds a separate multitrack cut initialized from the existing sequential cut. Editable video, photo, overlay, text, music and narration rows support overlapping clips, drag or numeric positioning, trim, split, row reorder, lock, mute, visibility, timeline zoom and synchronized scrubbing. The shared history, autosave, recovery, named versions and portable backups include multitrack edits.
+- Multitrack playback, PNG and supported MP4/WebM export use the same frame renderer. Preview, video and WAV share audio timings, mute, gains and fades. Visual clips support picture-in-picture dragging, resize handles, rotation, layout presets, alignment guides and opacity. The inspector shows editable position, scale, rotation, opacity and volume keyframes with easing and hold interpolation.
 
 ## Partial implementations
 
@@ -20,8 +21,8 @@ This inventory distinguishes working entry points seen in the source from capabi
 - Milo supports story planning and a limited set of edit commands. The full dialogue, confirmed edit proposals and operation registry remain open.
 - Saved versions preserve project snapshots. Per-session edit history has a 30-step limit. A newly added file needs an IndexedDB commit before it can be recovered after an interruption.
 - The homepage uses the animated crew. Production stages have status text and some cancellation controls. A character-driven processing and celebration sequence remains open.
-- Multitrack mode supports overlapping scrub and playback previews, browser audio audition and PNG export. Sequential mode provides video and WAV rendering, transitions, rough-cut tools and speech transcription. Full multitrack video and WAV rendering, picture-in-picture controls and keyframes are planned.
+- Multitrack video is recorded in real time. The browser can drop late frames, and available formats and audio decoding depend on its codec support. Sequential mode still provides transitions, rough-cut tools and speech transcription. Deterministic video encoding and advanced multitrack transitions are planned.
 
 ## Planned
 
-Full multitrack rendering, advanced effects, broader footage understanding, guided Milo, reusable templates, cloud accounts, background rendering, collaboration and public-launch work are tracked in [ROADMAP.md](ROADMAP.md).
+Advanced effects and encoding, broader footage understanding, guided Milo, reusable templates, cloud accounts, background rendering, collaboration and public-launch work are tracked in [ROADMAP.md](ROADMAP.md).

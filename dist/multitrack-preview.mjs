@@ -1,9 +1,10 @@
-import {compositionAt} from './project/multitrack.mjs';
+import {compositionAt,compositionLayers,enforceOverlap,timelineDuration} from './project/multitrack.mjs';
+import {visualTransform} from './project/clip-animation.mjs';
 import {drawShotImage} from './shot-appearance.mjs';
 import {drawTitle,drawSubtitles} from './editor-text.mjs';
-import {shotAudioLevel} from './shot-audio.mjs';
+import {subtitlesAt} from './subtitles.mjs';
 
-function release(element) {
+export function releaseVisual(element) {
   if (element instanceof HTMLMediaElement) {
     element.pause();
     element.removeAttribute('src');
@@ -11,112 +12,78 @@ function release(element) {
   }
 }
 
-export function createMultitrackPreview({openVisual,seek}) {
+export function createMultitrackComposition({timeline,media,preset,captions,subtitleStyle,openVisual,seek}) {
   const opened = new Map();
-  const players = new Map();
-  const audioUrls = new Map();
-  let revision = 0;
+  const assets = new Map(media.map(asset => [asset.id,asset]));
+  const layers = compositionLayers(timeline);
+  const duration = timelineDuration(timeline);
+  const lifetime = new AbortController();
 
-  function stopAudio() {
-    for (const player of players.values()) release(player);
-    players.clear();
-    for (const url of audioUrls.values()) URL.revokeObjectURL(url);
-    audioUrls.clear();
+  async function resolveVisual(sample,signal) {
+    const {clip,sourceTime} = sample;
+    if (!clip.mediaId) return sample;
+    const asset = assets.get(clip.mediaId);
+    let element = opened.get(clip.id);
+    if (!element) {
+      element = await openVisual(asset.url,asset.isPhoto,signal);
+      if (signal.aborted) {
+        releaseVisual(element);
+        signal.throwIfAborted();
+      }
+      opened.set(clip.id,element);
+    }
+    if (!asset.isPhoto) await seek(element,Math.min(Math.max(0,asset.duration-.001),sourceTime),signal);
+    return {...sample,element};
   }
 
   return {
     clear() {
-      revision++;
-      for (const {element} of opened.values()) release(element);
+      lifetime.abort();
+      for (const element of opened.values()) releaseVisual(element);
       opened.clear();
-      stopAudio();
     },
-    stopAudio,
-    async paint(target,timeline,media,time,preset,subtitle,subtitleStyle) {
-      const request = revision;
-      const {visual} = compositionAt(timeline,time);
-      if (visual.filter(({clip}) => clip.kind !== 'text').length > 8) {
-        throw new Error('Preview supports up to eight visual clips at one time.');
-      }
-      const next = new Set(visual.filter(({clip}) => clip.mediaId).map(({clip}) => clip.id));
-      for (const [id,{element}] of opened) {
-        if (next.has(id)) continue;
-        release(element);
+    validate() { enforceOverlap(layers.visual.filter(clip => clip.mediaId),'visual'); },
+    async paint(target,time,signal = lifetime.signal,shouldPaint = () => true,draft) {
+      const cancelled = signal === lifetime.signal ? signal : AbortSignal.any([lifetime.signal,signal]);
+      cancelled.throwIfAborted();
+      const {visual} = compositionAt(timeline,time,layers,duration);
+      if (visual.filter(({clip}) => clip.mediaId).length > 8) throw new Error('The timeline supports up to eight simultaneous visual sources.');
+      const active = new Set(visual.map(({clip}) => clip.id));
+      for (const [id,element] of opened) {
+        if (active.has(id)) continue;
+        releaseVisual(element);
         opened.delete(id);
       }
-      const assets = new Map(media.map(asset => [asset.id,asset]));
-      for (const sample of visual) {
-        const {clip,sourceTime} = sample;
-        if (!clip.mediaId) continue;
-        const asset = assets.get(clip.mediaId);
-        let entry = opened.get(clip.id);
-        if (entry?.asset !== asset) {
-          release(entry?.element);
-          entry = {asset,element:await openVisual(asset.url,asset.isPhoto)};
-          if (request !== revision) {
-            release(entry.element);
-            return;
-          }
-          opened.set(clip.id,entry);
-        }
-        sample.element = entry.element;
-        if (!asset.isPhoto) await seek(entry.element,Math.min(Math.max(0,asset.duration-.02),sourceTime));
-        if (request !== revision) return;
-      }
+      const resolved = await Promise.allSettled(visual.map(sample => resolveVisual(sample,cancelled)));
+      cancelled.throwIfAborted();
+      const failure = resolved.find(result => result.status === 'rejected');
+      if (failure) throw failure.reason;
+      if (!shouldPaint()) return;
+      const {width,height} = target.canvas;
+      const subtitle = subtitlesAt(captions,time);
       target.fillStyle = '#181423';
-      target.fillRect(0,0,target.canvas.width,target.canvas.height);
-      for (const {clip,offset,element} of visual) {
+      target.fillRect(0,0,width,height);
+      for (const {value:{clip,offset,element}} of resolved) {
         const shot = {...clip.appearance,length:clip.length};
-        if (element) drawShotImage(target,element,shot,preset,1,offset,false);
-        else shot.caption = clip.text;
-        drawTitle(target,shot,offset,Boolean(subtitle),1);
+        const transform = visualTransform(clip,offset);
+        if (draft?.clipId === clip.id) Object.assign(transform,draft.values);
+        const {x,y,scale,rotation,opacity} = transform;
+        target.save();
+        try {
+          target.translate(width*(.5+x/100),height*(.5+y/100));
+          target.rotate(rotation*Math.PI/180);
+          target.scale(scale/100,scale/100);
+          target.translate(-width/2,-height/2);
+          target.beginPath();
+          target.rect(0,0,width,height);
+          target.clip();
+          if (element) drawShotImage(target,element,shot,preset,opacity/100,offset,false);
+          else shot.caption = clip.text;
+          drawTitle(target,shot,offset,Boolean(subtitle),opacity/100);
+        } finally { target.restore(); }
       }
       drawSubtitles(target,subtitle,subtitleStyle);
       return visual.length > 0 || Boolean(subtitle);
-    },
-    syncAudio(timeline,media,sources,levels,time,report) {
-      const assets = new Map(media.map(asset => [asset.id,asset]));
-      const samples = compositionAt(timeline,time).audio.filter(({clip}) =>
-        clip.kind !== 'video' || assets.get(clip.mediaId)?.hasAudio !== false);
-      if (samples.length > 8) throw new Error('Preview supports up to eight audio clips at one time.');
-      const active = new Set(samples.map(({clip}) => clip.id));
-      for (const [id,player] of players) {
-        if (active.has(id)) continue;
-        release(player);
-        players.delete(id);
-      }
-      for (const {clip,sourceTime} of samples) {
-        let player = players.get(clip.id);
-        if (!player) {
-          let url = assets.get(clip.mediaId)?.url;
-          if (!url) {
-            const file = sources.find(asset => asset.id === clip.mediaId)?.file;
-            if (!file) continue;
-            if (!audioUrls.has(file)) audioUrls.set(file,URL.createObjectURL(file));
-            url = audioUrls.get(file);
-          }
-          player = new Audio();
-          player.src = url;
-          player.playbackRate = clip.rate;
-          const gain = clip.kind === 'video' ? levels.clip*shotAudioLevel(clip.appearance ?? {}) :
-            (clip.kind === 'music' ? levels.music : levels.narration);
-          player.volume = Math.max(0,Math.min(1,gain));
-          players.set(clip.id,player);
-          player.addEventListener('error',() => {
-            if (players.get(clip.id) === player) report('This browser could not play an audio source.');
-          });
-        }
-        if (Number.isFinite(player.duration) && sourceTime >= player.duration) {
-          player.pause();
-          continue;
-        }
-        if (Math.abs(player.currentTime-sourceTime) > .35) player.currentTime = sourceTime;
-        if (player.paused && !player.error) {
-          player.play().catch(error => {
-            if (error.name !== 'AbortError' && players.get(clip.id) === player) report('This browser could not start a preview audio source.');
-          });
-        }
-      }
     }
   };
 }

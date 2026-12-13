@@ -53,12 +53,9 @@ export function appearanceControls(shot,onChange,framingControls) {
   return section;
 }
 
-export function drawShotImage(context,visual,shot,preset,opacity,offset = 0,background = true) {
-  const {width,height} = context.canvas;
-  const {fit,flip,rotation = 0,effect} = shot;
+export function shotGeometry(width,height,sourceWidth,sourceHeight,shot,offset) {
+  const {fit,rotation = 0} = shot;
   const [frameScale,frameX,frameY] = animatedFraming(shot,offset);
-  const sourceWidth = visual.videoWidth || visual.naturalWidth;
-  const sourceHeight = visual.videoHeight || visual.naturalHeight;
   const swap = rotation % 180 !== 0;
   const factorX = width/(swap ? sourceHeight : sourceWidth);
   const factorY = height/(swap ? sourceWidth : sourceHeight);
@@ -67,6 +64,14 @@ export function drawShotImage(context,visual,shot,preset,opacity,offset = 0,back
   const h = sourceHeight*base*frameScale/100;
   const travelX = Math.abs(width-(swap ? h : w))/2;
   const travelY = Math.abs(height-(swap ? w : h))/2;
+  return {w,h,x:travelX*frameX/100,y:travelY*frameY/100,rotation};
+}
+
+export function drawShotImage(context,visual,shot,preset,opacity,offset = 0,background = true) {
+  const {width,height} = context.canvas;
+  const {flip,effect} = shot;
+  const {w,h,x,y,rotation} = shotGeometry(width,height,visual.videoWidth || visual.naturalWidth,
+    visual.videoHeight || visual.naturalHeight,shot,offset);
   if (background) {
     context.fillStyle = '#181423';
     context.fillRect(0,0,width,height);
@@ -81,7 +86,7 @@ export function drawShotImage(context,visual,shot,preset,opacity,offset = 0,back
   context.save();
   context.globalAlpha = opacity;
   context.filter = filters.join(' ');
-  context.translate(width/2 + travelX*frameX/100,height/2 + travelY*frameY/100);
+  context.translate(width/2+x,height/2+y);
   context.rotate(rotation*Math.PI/180);
   if (flip) context.scale(-1,1);
   context.drawImage(visual,-w/2,-h/2,w,h);

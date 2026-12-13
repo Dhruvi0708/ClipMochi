@@ -1,5 +1,6 @@
 import {assetKind,timelineDuration,trackAccepts,trackLabels,visualTrack} from './project/multitrack.mjs';
 import {mediaName} from './media-library.mjs';
+import {clipInspector,keyframeMarkers} from './clip-inspector.mjs';
 
 function element(tag,text,className) {
   const node = document.createElement(tag);
@@ -32,7 +33,7 @@ function fieldNumber(value,min = 0) {
   return input;
 }
 
-export function connectMultitrack({state,commit,toggle,seek,history,importAudio}) {
+export function connectMultitrack({state,commit,toggle,seek,history,importAudio,onSelection}) {
   const byId = id => document.getElementById(id);
   const root = byId('multitrack-editor');
   const panel = byId('multitrack-workspace');
@@ -45,6 +46,8 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio}
   let marker;
   let drag;
   let renderedBusy;
+  let updateProperties;
+  const inspectorPreferences = new Map();
   for (const [type,label] of Object.entries(trackLabels)) types.add(new Option(label,type));
 
   function edit(operation) {
@@ -141,6 +144,16 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio}
 
   function setPosition(playhead) {
     if (marker) marker.style.left = (100*playhead/Number(marker.dataset.span)) + '%';
+    updateProperties?.();
+    onSelection();
+  }
+
+  function selected() {
+    const {timeline,project,playhead,busy} = state();
+    if (!timeline?.enabled || !selection) return;
+    const track = timeline.tracks.find(track => track.clips.some(clip => clip.id === selection));
+    const clip = track?.clips.find(clip => clip.id === selection);
+    if (clip) return {track,clip,playhead,busy,asset:project.media.find(asset => asset.id === clip.mediaId)};
   }
 
   function render() {
@@ -153,10 +166,12 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio}
     panel.hidden = !active;
     byId('sequential-timeline').hidden = active;
     renderedBusy = busy;
+    updateProperties = undefined;
     if (!active) {
       marker = undefined;
       lanes.replaceChildren();
       inspector.replaceChildren();
+      onSelection();
       return;
     }
     types.disabled = zoom.disabled = byId('track-add').disabled = busy;
@@ -257,6 +272,7 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio}
           else return;
           event.preventDefault();
         });
+        chip.append(...keyframeMarkers(clip));
         lane.append(chip);
       }
       lane.style.minHeight = (.65 + Math.max(1,ends.length)*2.05) + 'rem';
@@ -268,8 +284,14 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio}
     const markerRail = element('div',null,'multitrack-marker-rail');
     markerRail.append(marker);
     lanes.append(markerRail);
-    if (selectedClip) inspector.append(...clipControls(selectedTrack,selectedClip,timeline,busy));
-    if (focused) (lanes.querySelector('[data-focus-key="' + CSS.escape(focused) + '"]:enabled') ??
+    if (selectedClip) {
+      if (!inspectorPreferences.has(selectedClip.id)) inspectorPreferences.set(selectedClip.id,{});
+      const properties = clipInspector({clip:selectedClip,track:selectedTrack,playhead:() => state().playhead,
+        edit,seek,busy,preferences:inspectorPreferences.get(selectedClip.id)});
+      updateProperties = properties.update;
+      inspector.append(...clipControls(selectedTrack,selectedClip,timeline,busy),properties.panel);
+    }
+    if (focused) (root.querySelector('[data-focus-key="' + CSS.escape(focused) + '"]:enabled') ??
       byId('track-add')).focus({preventScroll:true});
     setPosition(playhead);
   }
@@ -288,5 +310,7 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio}
     event.preventDefault();
     history(event.shiftKey ? 'redo' : 'undo');
   });
-  return {render,setPosition,controls(busy) { if (busy !== renderedBusy) render(); }};
+  return {render,setPosition,selected,edit,controls(busy) {
+    if (busy !== renderedBusy) render();
+  }};
 }

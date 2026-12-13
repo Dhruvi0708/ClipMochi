@@ -258,7 +258,7 @@ test('edits overlapping multitrack clips with drag, trim, split and history',asy
   await expect(page.locator('#save-status')).toHaveText('Saved on this device.');
   await page.reload();
   await expect(chips).toHaveCount(3);
-  await expect(page.getByRole('button',{name:'Download video',exact:true})).toBeDisabled();
+  await expect(page.getByRole('button',{name:'Download video',exact:true})).toBeEnabled();
   const frame = await downloadFrom(page,'Download frame as PNG');
   expect(frame.bytes.subarray(0,8)).toEqual(Buffer.from([137,80,78,71,13,10,26,10]));
   await page.locator('#track-type').selectOption('text');
@@ -343,6 +343,254 @@ test('migrates a stored legacy snapshot and preserves multitrack audio, recovery
   await page.getByText('Version history',{exact:true}).click();
   await page.getByRole('button',{name:'Restore With music',exact:true}).click();
   await expect(page.getByRole('button',{name:'Mute Music track 1'})).toHaveAttribute('aria-pressed','false');
+});
+
+function tone(frequency,seconds = 1) {
+  const rate = 16000;
+  const count = Math.round(rate*seconds);
+  const bytes = Buffer.alloc(44+2*count);
+  bytes.write('RIFF',0);
+  bytes.writeUInt32LE(bytes.length-8,4);
+  bytes.write('WAVEfmt ',8);
+  bytes.writeUInt32LE(16,16);
+  bytes.writeUInt16LE(1,20);
+  bytes.writeUInt16LE(1,22);
+  bytes.writeUInt32LE(rate,24);
+  bytes.writeUInt32LE(rate*2,28);
+  bytes.writeUInt16LE(2,32);
+  bytes.writeUInt16LE(16,34);
+  bytes.write('data',36);
+  bytes.writeUInt32LE(count*2,40);
+  for (let i = 0; i < count; i++) bytes.writeInt16LE(Math.round(6000*Math.sin(2*Math.PI*frequency*i/rate)),44+2*i);
+  return bytes;
+}
+
+async function addTrack(page,type) {
+  await page.locator('#track-type').selectOption(type);
+  await page.getByRole('button',{name:'Add track',exact:true}).click();
+}
+
+async function addTone(page,type,frequency) {
+  await addTrack(page,type);
+  await page.getByLabel('Import ' + type,{exact:true}).setInputFiles({
+    name:type + '.wav',mimeType:'audio/wav',buffer:tone(frequency)
+  });
+  await page.getByRole('button',{name:'Add clip to ' + type[0].toUpperCase()+type.slice(1),exact:true}).click();
+}
+
+test('renders a synchronized multitrack WAV with overlap, trim and mute',async ({page}) => {
+  test.setTimeout(90000);
+  await studioProject(page,'Layered sound');
+  const offline = await page.evaluate(() => typeof (window.OfflineAudioContext ?? window.webkitOfflineAudioContext) === 'function');
+  test.skip(!offline,'This browser does not provide an offline Web Audio renderer.');
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await page.locator('#music-volume').press('End');
+  await page.locator('#duck-music').uncheck();
+  await addTone(page,'music',440);
+  await page.getByRole('button',{name:/music.wav at 0.00 seconds/}).click();
+  await page.getByLabel('Trim start (s)',{exact:true}).fill('.05');
+  await page.getByRole('button',{name:'Trim selected clip',exact:true}).click();
+  await page.locator('#scrub').fill('.25');
+  await addTone(page,'narration',660);
+  const take = () => downloadFrom(page,'Download audio');
+  const both = (await take()).bytes;
+  expect(both.toString('ascii',0,4)).toBe('RIFF');
+  expect(both.readUInt32LE(24)).toBe(44100);
+  expect(both.readUInt32LE(40)/(44100*4)).toBeCloseTo(1.25,4);
+  function rms(bytes,from,to) {
+    const start = Math.ceil(from*44100);
+    const end = Math.floor(to*44100);
+    let power = 0;
+    for (let i = start; i < end; i++) power += bytes.readInt16LE(44+4*i)**2;
+    return Math.sqrt(power/(end-start));
+  }
+  expect(rms(both,.1,.2)).toBeGreaterThan(1000);
+  expect(rms(both,.4,.6)).toBeGreaterThan(rms(both,.1,.2)*1.3);
+  expect(rms(both,1.09,1.17)).toBeGreaterThan(1000);
+  await page.getByRole('button',{name:'Mute Narration track 1',exact:true}).click();
+  const muted = (await take()).bytes;
+  expect(rms(muted,1.09,1.17)).toBe(0);
+  expect(rms(muted,.4,.6)).toBeLessThan(rms(both,.4,.6));
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Mute Narration track 1',exact:true})).toHaveAttribute('aria-pressed','false');
+});
+
+test('edits an inset by pointer and keyframes and matches the PNG at the same timestamp',async ({page}) => {
+  test.setTimeout(90000);
+  await studioProject(page,'Inset film');
+  await addPhoto(page,'Main.png','#ff0000');
+  await page.locator('#media').setInputFiles(await photo(page,'Inset.png','#0033ff'));
+  await expect(page.getByRole('button',{name:'Add Inset.png to timeline',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await addTrack(page,'overlay');
+  const row = page.locator('.multitrack-row').filter({has:page.locator('[data-track-type="overlay"]')});
+  await row.getByLabel('Source media').selectOption({label:'Inset.png'});
+  await row.getByRole('button',{name:'Add clip to Overlay'}).click();
+  const chip = page.getByRole('button',{name:/Inset.png at 0.00 seconds/});
+  await chip.click();
+  await page.getByLabel('Layout preset').selectOption('Centered inset');
+  const bounds = page.locator('#pip-bounds');
+  await expect(bounds).toBeVisible();
+  const dragPoint = async (locator,dx,dy) => {
+    await locator.scrollIntoViewIfNeeded();
+    const box = await locator.boundingBox();
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+    await page.mouse.down();
+    await page.mouse.move(box.x+box.width/2+dx,box.y+box.height/2+dy,{steps:5});
+    await page.mouse.up();
+  };
+  await dragPoint(bounds,45,0);
+  await expect.poll(async () => Number(await page.getByLabel('Position X (%)',{exact:true}).inputValue())).toBeGreaterThan(2);
+  await dragPoint(bounds.locator('.pip-handle').nth(3),25,16);
+  await expect.poll(async () => Number(await page.getByLabel('Scale (%)',{exact:true}).inputValue())).toBeGreaterThan(50);
+  await page.getByLabel('Layout preset').selectOption('Centered inset');
+  await page.getByLabel('Keyframe property').selectOption('x');
+  await page.getByLabel('Clip time (s)',{exact:true}).fill('0');
+  await page.getByLabel('Keyframe value').fill('-25');
+  await page.getByRole('button',{name:'Save keyframe',exact:true}).click();
+  await page.getByRole('combobox',{name:'Keyframe',exact:true}).selectOption('');
+  await page.getByLabel('Clip time (s)',{exact:true}).fill('2');
+  await page.getByLabel('Keyframe value').fill('25');
+  await page.getByRole('button',{name:'Save keyframe',exact:true}).click();
+  await expect(chip.locator('.keyframe-marker')).toHaveCount(2);
+  await page.locator('#scrub').fill('1.5');
+  await expect(page.getByLabel('Position X (%)',{exact:true})).toHaveValue('12.5');
+  const canvasPaint = async () => page.locator('#screen').evaluate(canvas => {
+    const sample = (x,y) => Array.from(canvas.getContext('2d').getImageData(canvas.width*x,canvas.height*y,1,1).data);
+    return [sample(.2,.5),sample(.61,.47),sample(.94,.5)];
+  });
+  await expect.poll(async () => (await canvasPaint()).map(([red,,blue]) => red > blue)).toEqual([true,false,true]);
+  const png = await downloadFrom(page,'Download frame as PNG');
+  const decoded = await page.evaluate(async data => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,'+data;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(image,0,0);
+    return [.2,.61,.94].map((x,i) =>
+      Array.from(context.getImageData(canvas.width*x,canvas.height*(i === 1 ? .47 : .5),1,1).data));
+  },png.bytes.toString('base64'));
+  const preview = await canvasPaint();
+  decoded.flat().forEach((channel,index) => expect(Math.abs(channel-preview.flat()[index])).toBeLessThanOrEqual(3));
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(chip.locator('.keyframe-marker')).toHaveCount(1);
+  await page.getByRole('button',{name:'Redo',exact:true}).click();
+  await expect(chip.locator('.keyframe-marker')).toHaveCount(2);
+  await expect(page.locator('#save-status')).toHaveText('Saved on this device.');
+  const backup = await readBackup(new Blob([(await downloadBackup(page)).bytes]));
+  expect(backup.project.timeline.tracks[0].clips[0].keyframes.x.map(key => key.value)).toEqual([-25,25]);
+  await page.reload();
+  await expect(chip.locator('.keyframe-marker')).toHaveCount(2);
+});
+
+test('records a multitrack video with an audio stream and selected output dimensions',async ({page}) => {
+  test.setTimeout(90000);
+  await studioProject(page,'Recorded layers');
+  const canRecord = await page.evaluate(() => typeof HTMLCanvasElement.prototype.captureStream === 'function' &&
+    ['video/mp4','video/webm;codecs=vp8,opus','video/webm'].some(type => window.MediaRecorder?.isTypeSupported(type)));
+  test.skip(!canRecord,'Canvas video and audio recording unavailable on this browser.');
+  await addPhoto(page,'Backdrop.png','#cc2266');
+  await page.getByLabel('Length (s)',{exact:true}).fill('1');
+  await page.getByLabel('Length (s)',{exact:true}).press('Tab');
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await addTone(page,'music',440);
+  await addTrack(page,'text');
+  await page.locator('#multitrack-lanes').getByLabel('Title',{exact:true}).fill('A finished cut');
+  const row = page.locator('.multitrack-row').filter({has:page.locator('[data-track-type="text"]')});
+  await row.getByLabel('Duration (s)').fill('1');
+  await row.getByRole('button',{name:'Add clip to Text'}).click();
+  await page.locator('#resolution').selectOption('480');
+  await page.locator('#ratio').selectOption('square');
+  await page.evaluate(() => {
+    const Recorder = window.MediaRecorder;
+    window.recordedAudio = [];
+    window.MediaRecorder = class extends Recorder {
+      constructor(stream,options) {
+        super(stream,options);
+        window.recordedAudio.push(stream.getAudioTracks().length);
+      }
+    };
+  });
+  const video = await downloadFrom(page,'Download video');
+  expect(video.name).toMatch(/\.(mp4|webm)$/);
+  expect(video.bytes.length).toBeGreaterThan(500);
+  await expect(page.locator('#status')).toContainText('480 × 480 px');
+  expect(await page.evaluate(() => window.recordedAudio.at(-1))).toBe(1);
+});
+
+test('restarts a failed recording from the beginning and releases capture tracks after cancellation',async ({page,browserName}) => {
+  test.setTimeout(90000);
+  await page.addInitScript(failWithError => {
+    window.captureChecks = {formats:[],stopped:0,firstFrame:[]};
+    const animationFrame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => {
+      const rendering = document.getElementById('stop-render');
+      // Leave the cancellation attempts active until the test sends their stop event.
+      if (window.captureChecks.formats.length >= 3 && rendering && !rendering.hidden) return -1;
+      return animationFrame(callback);
+    };
+    HTMLCanvasElement.prototype.captureStream = () => {
+      const track = {requestFrame() {},stop() { window.captureChecks.stopped++; }};
+      return {getTracks:() => [track],getVideoTracks:() => [track]};
+    };
+    window.MediaRecorder = class {
+      static isTypeSupported(type) { return type.startsWith('video/'); }
+      constructor(_stream,{mimeType}) {
+        this.state = 'inactive';
+        this.mimeType = mimeType;
+        this.index = window.captureChecks.formats.push(mimeType);
+      }
+      start() {
+        this.state = 'recording';
+        const canvas = document.getElementById('screen');
+        const [red,,blue] = canvas.getContext('2d').getImageData(canvas.width/2,canvas.height/2,1,1).data;
+        window.captureChecks.firstFrame.push(red > blue);
+        if (this.index === 1 && failWithError) queueMicrotask(() => {
+          this.state = 'inactive';
+          this.onerror();
+        });
+      }
+      stop() {
+        this.state = 'inactive';
+        queueMicrotask(() => {
+          this.ondataavailable({data:new Blob(this.index === 1 ? [] : ['encoded data'])});
+          this.onstop();
+        });
+      }
+    };
+  },browserName === 'firefox');
+  await studioProject(page,'Retry film');
+  await addPhoto(page,'Retry.png','#cc2266');
+  await addPhoto(page,'Later.png','#2244ff');
+  const lengths = page.getByLabel('Length (s)',{exact:true});
+  for (let index = 0; index < 2; index++) {
+    await lengths.nth(index).fill('.8');
+    await lengths.nth(index).press('Tab');
+  }
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await page.locator('#scrub').fill('1.2');
+  const video = await downloadFrom(page,'Download video');
+  expect(video.name).toMatch(/\.webm$/);
+  expect(await page.evaluate(() => window.captureChecks)).toEqual({
+    formats:['video/mp4','video/webm;codecs=vp8'],stopped:2,firstFrame:[true,true]
+  });
+  await page.getByRole('button',{name:'Download video',exact:true}).click();
+  await expect.poll(() => page.evaluate(() => window.captureChecks.formats.length)).toBe(3);
+  await page.getByRole('button',{name:'Cancel export',exact:true}).click();
+  await expect(page.locator('#status')).toHaveText('Multitrack operation cancelled.');
+  expect(await page.evaluate(() => window.captureChecks.stopped)).toBe(3);
+  await expect(page.getByRole('button',{name:'Download video',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'Download video',exact:true}).click();
+  await expect.poll(() => page.evaluate(() => window.captureChecks.formats.length)).toBe(4);
+  await page.evaluate(() => {
+    Object.defineProperty(document,'hidden',{value:true,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.locator('#status')).toHaveText('Keep the Studio visible while rendering.');
+  expect(await page.evaluate(() => window.captureChecks.stopped)).toBe(4);
 });
 
 test('persists and backs up a 32 MiB original',async ({page,browserName},info) => {

@@ -27,12 +27,13 @@ Deployment cutover is a separate approval. The current static Site still uses it
 - [x] Phase A adds a schema 2 timeline with stable track, clip and source IDs, migration from sequential snapshots, source validation, and integration with backups, recovery and shared history.
 - [x] Phase B adds editable video, photo, overlay, text, music and narration tracks, row controls, drag and numeric positioning, trim, split, keyboard editing, zoom and synchronized scrubbing.
 - [x] Phase C defines ordering and source-time mapping and validates them with overlapping Canvas preview, audio audition and PNG export.
-- [ ] Next batch adds the full preview/video/WAV compositor, picture-in-picture position and size controls, and keyframes for position, scale, opacity, rotation and volume.
-- [ ] Later work adds masks, reverse and speed ramps, advanced transitions and grading, stabilization, smart reframing, expanded keyboard shortcuts, and proxy previews.
+- [x] Phase D shares the multitrack composition planner across preview and PNG, adds real-time MP4/WebM export with capability detection and retry, and adds WAV rendering through the shared audio mix.
+- [x] Phase E adds picture-in-picture transforms, selection handles, layout presets and alignment guides, plus schema 3 keyframes for position, scale, rotation, opacity and volume.
+- [ ] Next batch adds masks, reverse playback and speed ramps, then advanced transitions, grading, stabilization, smart reframing and proxy previews. A timestamp-driven encoder beyond real-time Canvas recording remains later work.
 
 ## Remaining milestones in implementation order
 
-1. **Professional editing engine** — Finish multitrack video and WAV rendering, picture-in-picture and keyframes, then extend effects and proxy support.
+1. **Professional editing engine** — Extend multitrack effects and time control with masks, reverse playback and speed ramps. Then advance grading, proxy support and deterministic export.
 2. **Intelligent footage understanding** — Isolate sampling and quality analysis. Add blur and shake analysis, perceptual near-duplicates and actionable review.
 3. **Milo AI Director** — Add guided creation, validated edit proposals, previews, confirmation, and undo.
 4. **Creative intelligence** — Extend the Emotion Curve and alternate cuts. Add timestamp-based Memory Reconstruction, reference-style analysis, Smart B-roll and opt-in preferences.

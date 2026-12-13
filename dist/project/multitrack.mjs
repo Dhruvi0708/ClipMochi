@@ -1,3 +1,5 @@
+import {editAnimation,validAnimation} from './clip-animation.mjs';
+
 export const trackLabels = {
   video:'Video', photo:'Photo', overlay:'Overlay', text:'Text', music:'Music', narration:'Narration'
 };
@@ -61,7 +63,7 @@ export function validateTimeline(timeline,project) {
       if (!isId(clip?.id) || ids.has(clip.id) || !trackAccepts(track.type,clip.kind) ||
           ![clip.start,clip.length,clip.sourceStart].every(finite) || clip.start < 0 ||
           clip.length <= 0 || clip.start+clip.length > maxTime || clip.sourceStart < 0 ||
-          clip.sourceStart+clip.length*clip.rate > maxTime || !rates.includes(clip.rate)) fail();
+          clip.sourceStart+clip.length*clip.rate > maxTime || !rates.includes(clip.rate) || !validAnimation(clip)) fail();
       ids.add(clip.id);
       if (visualTrack(clip.kind)) {
         const asset = assets.get(clip.mediaId);
@@ -89,23 +91,37 @@ export function timelineDuration(timeline) {
 }
 
 // The first row is the highest layer. Later clips in the same row take precedence.
-export function compositionAt(timeline,time) {
-  const duration = timelineDuration(timeline);
-  const at = time === duration ? Math.max(0,time-.000001) : time;
-  const frames = {visual:[],audio:[]};
+export function compositionLayers(timeline) {
+  const layers = {visual:[],audio:[]};
   for (const track of [...timeline.tracks].reverse()) {
     if (!track.visible) continue;
     for (const clip of track.clips) {
-      const offset = at-clip.start;
-      if (offset < 0 || offset >= clip.length) continue;
-      const sample = {clip,offset,sourceTime:clip.sourceStart+offset*clip.rate};
-      if (!audio(track.type)) frames.visual.push(sample);
+      if (!audio(track.type)) layers.visual.push(clip);
       if (!track.muted && (audio(track.type) || (clip.kind === 'video' && !clip.appearance?.muted))) {
-        frames.audio.push(sample);
+        layers.audio.push(clip);
       }
     }
   }
-  return frames;
+  return layers;
+}
+
+export function compositionAt(timeline,time,layers = compositionLayers(timeline),duration = timelineDuration(timeline)) {
+  const at = time === duration ? Math.max(0,time-.000001) : time;
+  const samples = clips => clips.flatMap(clip => {
+    const offset = at-clip.start;
+    return offset >= 0 && offset < clip.length ? [{clip,offset,sourceTime:clip.sourceStart+offset*clip.rate}] : [];
+  });
+  return {visual:samples(layers.visual),audio:samples(layers.audio)};
+}
+
+export function enforceOverlap(clips,kind) {
+  const edges = clips.flatMap(({start,length}) => [[start,1],[start+length,-1]]);
+  edges.sort(([a,dA],[b,dB]) => a-b || dA-dB);
+  let count = 0;
+  for (const [,delta] of edges) {
+    count += delta;
+    if (count > 8) throw new Error('The timeline supports up to eight simultaneous ' + kind + ' sources.');
+  }
 }
 
 function trimRange(clip,head,tail) {
@@ -117,6 +133,7 @@ function trimRange(clip,head,tail) {
   }
   clip.start += head;
   clip.sourceStart += head*clip.rate;
+  if (clip.keyframes) clip.keyframeOffset = (clip.keyframeOffset ?? 0)+head;
   clip.length -= head+tail;
   return clip;
 }
@@ -169,9 +186,11 @@ export function editTimeline(timeline,operation,project) {
     } else if (type === 'split') {
       const offset = operation.time-clip.start;
       if (!finite(offset) || offset < minLength || clip.length-offset < minLength) throw new Error('Move the playhead inside the clip to split it.');
-      const right = trimRange({...clip,id:crypto.randomUUID()},offset,0);
+      const right = trimRange({...structuredClone(clip),id:crypto.randomUUID()},offset,0);
       trimRange(clip,0,clip.length-offset);
       track.clips.splice(clipIndex+1,0,right);
+    } else if (['clip-transform','reset-transform','keyframe-set','keyframe-delete'].includes(type)) {
+      editAnimation(clip,operation);
     } else {
       throw new Error('Unsupported timeline edit.');
     }

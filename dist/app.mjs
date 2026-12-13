@@ -26,7 +26,10 @@ import {storageMessage} from './project/schema.mjs';
 import {createTextRecovery} from './project/text-recovery.mjs';
 import {editTimeline,migrateTimeline,timelineDuration,validateTimeline} from './project/multitrack.mjs';
 import {connectMultitrack} from './multitrack-ui.mjs';
-import {createMultitrackPreview} from './multitrack-preview.mjs';
+import {createMultitrackComposition,releaseVisual} from './multitrack-preview.mjs';
+import {audibleClips,prepareMultitrackAudio,renderMultitrackWav} from './multitrack-audio.mjs';
+import {playComposition,recordComposition} from './multitrack-video.mjs';
+import {connectPreviewTransform} from './preview-transform.mjs';
 import {waveDuration} from './project/wave-duration.mjs';
 
 const byId = id => document.getElementById(id);
@@ -149,6 +152,10 @@ function audioSettings() {
     emotion:activeCurve()
   };
 }
+function multitrackLevels() {
+  const voice = voiceSettings();
+  return {...audioSettings(),narration:voice.volume,duck:voice.duck};
+}
 let beatAnalysis;
 function updateOutputDetails() {
   const [width,height] = renderDimensions(byId('ratio').value,byId('resolution').value);
@@ -200,13 +207,14 @@ function controls() {
   updateReplacementTarget(selection);
   byId('split').disabled = busy || !selection || selection.offset < .15 || selection.shot.length - selection.offset < .15;
   byId('play').disabled = busy || duration === 0;
-  byId('export').disabled = busy || advanced || !shots.length;
+  byId('export').disabled = busy || duration === 0;
   byId('export-thumbnail').disabled = busy || duration === 0;
   const usableMusic = soundtrack && Number(byId('music-volume').value) > 0;
   const usableClipAudio = Number(byId('clip-volume').value) > 0 && hasSourceAudio;
   const voice = voiceSettings();
   const usableVoice = voice.file && voice.start < duration && voice.volume > 0;
-  byId('export-audio').disabled = busy || advanced || !shots.length || !(usableMusic || usableClipAudio || usableVoice);
+  byId('export-audio').disabled = busy || (advanced ? !audibleClips(timeline,media,multitrackLevels()).length :
+    !shots.length || !(usableMusic || usableClipAudio || usableVoice));
   byId('record-voice').disabled = busy || !voiceFormat || !navigator.mediaDevices?.getUserMedia || playhead >= duration;
   byId('stop-voice').hidden = voiceRecorder?.state !== 'recording';
   for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #subtitle-appearance input, #subtitle-appearance select, #version-form input, #version-form button, #saved-versions button, #story-notes input, #remove-narration, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
@@ -221,40 +229,51 @@ function setBusy(value) {
   controls();
   screen.setAttribute('aria-busy', String(value));
 }
-function waitFor(element, event, action) {
+function waitFor(element, event, action, signal) {
+  signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const finish = error => {
       clearTimeout(timer);
       element.removeEventListener(event, ready);
       element.removeEventListener('error', failed);
+      signal?.removeEventListener('abort',cancel);
       if (error) reject(error);
       else resolve();
     };
     const ready = () => finish();
     const failed = () => finish(new Error('This media format could not be decoded.'));
+    const cancel = () => finish(signal.reason);
     const timer = setTimeout(() => finish(new Error('This media took too long to load.')), 8000);
     element.addEventListener(event, ready, {once:true});
     element.addEventListener('error', failed, {once:true});
-    action();
+    signal?.addEventListener('abort',cancel,{once:true});
+    try { action(); } catch (error) { finish(error); }
   });
 }
-async function openVisual(url, isPhoto) {
+async function openVisual(url, isPhoto, signal) {
+  signal?.throwIfAborted();
   if (isPhoto) {
     const image = new Image();
     image.src = url;
     await image.decode();
+    signal?.throwIfAborted();
     return image;
   }
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
   video.preload = 'auto';
-  await waitFor(video, 'loadeddata', () => { video.src = url; });
-  return video;
+  try {
+    await waitFor(video, 'loadeddata', () => { video.src = url; },signal);
+    return video;
+  } catch (error) {
+    releaseVisual(video);
+    throw error;
+  }
 }
-async function seek(video, time) {
-  if (Math.abs(video.currentTime - time) < .01) return;
-  await waitFor(video, 'seeked', () => { video.currentTime = time; });
+async function seek(video, time, signal) {
+  if (Math.abs(video.currentTime - time) < (signal ? .001 : .01)) return;
+  await waitFor(video, 'seeked', () => { video.currentTime = time; },signal);
 }
 
 const sampler = document.createElement('canvas');
@@ -364,6 +383,7 @@ const shotTimeline = connectShotTimeline({seek:seekShot,reorder:moveShot});
 const multitrackUI = connectMultitrack({
   state:() => ({timeline,project:{media,audioAssets},playhead,busy}),
   seek:setPlayhead,history:restoreEdit,
+  onSelection:() => previewTransform.update(),
   async importAudio(file,kind) {
     if (busy || !timeline?.enabled) return;
     const player = new Audio();
@@ -406,7 +426,7 @@ const multitrackUI = connectMultitrack({
       timeline = validateTimeline({...(timeline ?? migrateTimeline(project)),enabled:!timeline?.enabled,customized:true},project);
       audioAssets = project.audioAssets;
       releasePreview();
-      multitrackPreview.clear();
+      clearMultitrackPreview();
       if (!timeline.enabled && !shots.length) {
         context.clearRect(0,0,screen.width,screen.height);
         byId('empty').hidden = false;
@@ -417,6 +437,12 @@ const multitrackUI = connectMultitrack({
     }
   }
 });
+let transformDraft;
+const previewTransform = connectPreviewTransform({canvas:screen,selected:multitrackUI.selected,
+  commit:multitrackUI.edit,onDraft:draft => {
+    transformDraft = draft;
+    requestFrame();
+  }});
 
 function updateMultitrack() {
   byId('storyboard').hidden = timeline?.enabled || !shots.length;
@@ -546,7 +572,7 @@ function shotAt(time) {
     start = end;
   }
 }
-function refreshPlayhead() {
+function refreshPlayhead(updateControls = true) {
   const duration = durationOfCut();
   playhead = Math.min(playhead,duration);
   byId('scrub').max = String(duration);
@@ -558,7 +584,7 @@ function refreshPlayhead() {
   Array.from(byId('timeline').children).forEach((row,number) => {
     row.classList.toggle('current-shot',number === index);
   });
-  controls();
+  if (updateControls) controls();
 }
 function setPlayhead(time) {
   playhead = time;
@@ -1161,11 +1187,26 @@ async function stillTransition({shot,index,offset},preset,width,height,useCache)
 }
 let previewVisual;
 let previewAsset;
-const multitrackPreview = createMultitrackPreview({openVisual,seek});
+let multitrackPreview;
+let multitrackPreviewInputs;
+function clearMultitrackPreview() {
+  multitrackPreview?.clear();
+  multitrackPreview = undefined;
+}
 
-function paintMultitrack(renderer,target,time) {
-  const subtitle = showSubtitles ? subtitlesAt(captions,time) : '';
-  return renderer.paint(target,timeline,media,time,presets[byId('style').value],subtitle,subtitleStyle);
+function newComposition() {
+  return createMultitrackComposition({openVisual,seek,timeline,media,preset:presets[byId('style').value],
+    captions:showSubtitles ? captions : [],subtitleStyle});
+}
+
+function currentComposition() {
+  const inputs = [timeline,media,byId('style').value,showSubtitles,captions,subtitleStyle];
+  if (!multitrackPreview || inputs.some((input,index) => input !== multitrackPreviewInputs[index])) {
+    clearMultitrackPreview();
+    multitrackPreview = newComposition();
+    multitrackPreviewInputs = inputs;
+  }
+  return multitrackPreview;
 }
 
 function releasePreview() {
@@ -1194,9 +1235,11 @@ async function drawStill() {
             screen.width = width;
             screen.height = height;
           }
-          byId('empty').hidden = await paintMultitrack(multitrackPreview,context,time);
+          const current = () => revision === previewRequest && !busy;
+          const shown = await currentComposition().paint(context,time,undefined,current,transformDraft);
+          if (current()) byId('empty').hidden = shown;
         } catch (error) {
-          if (revision === previewRequest) status(error.message || 'Could not preview that frame.');
+          if (revision === previewRequest && error.name !== 'AbortError') status(error.message || 'Could not preview that frame.');
         }
         continue;
       }
@@ -1238,14 +1281,14 @@ async function exportThumbnail() {
   const time = playhead;
   setBusy(true);
   let visual;
-  const renderer = advanced ? createMultitrackPreview({openVisual,seek}) : undefined;
+  const renderer = advanced ? newComposition() : undefined;
   try {
     status('Preparing your thumbnail…');
     const frame = document.createElement('canvas');
     [frame.width,frame.height] = renderDimensions(byId('ratio').value,byId('resolution').value);
     const target = frame.getContext('2d');
     if (advanced) {
-      await paintMultitrack(renderer,target,time);
+      await renderer.paint(target,time);
     } else {
       const {shot,offset} = selection;
       const item = media.find(asset => asset.id === shot.id);
@@ -1279,41 +1322,78 @@ async function exportThumbnail() {
 }
 
 let cancelPlayback;
-async function playMultitrack() {
+async function playMultitrack(record) {
   const duration = durationOfCut();
   if (busy || !duration) return;
-  let cancelled = false;
-  const renderer = createMultitrackPreview({openVisual,seek});
-  const cancelWhenHidden = () => { if (document.hidden) cancelPlayback?.(); };
-  multitrackPreview.clear();
-  cancelPlayback = () => { cancelled = true; renderer.stopAudio(); };
+  const controller = new AbortController();
+  const {signal} = controller;
+  const renderer = newComposition();
+  const cancelWhenHidden = () => {
+    if (document.hidden) controller.abort(new DOMException('Keep the Studio visible while rendering.','AbortError'));
+  };
+  clearMultitrackPreview();
+  cancelPlayback = () => controller.abort(new DOMException('Multitrack operation cancelled.','AbortError'));
   document.addEventListener('visibilitychange',cancelWhenHidden);
   setBusy(true);
-  byId('play').disabled = false;
-  byId('play').textContent = 'Stop preview';
+  byId('stop-render').hidden = false;
+  byId('stop-render').textContent = record ? 'Cancel export' : 'Stop preview';
+  byId('download').hidden = true;
   const from = playhead >= duration-.01 ? 0 : playhead;
-  const started = performance.now();
-  const levels = {...audioSettings(),narration:voiceSettings().volume};
-  const [width,height] = previewFrames[byId('ratio').value];
+  const levels = multitrackLevels();
+  const ratio = byId('ratio').value;
+  const resolution = byId('resolution').value;
+  const [width,height] = record ? renderDimensions(ratio,resolution) : previewFrames[ratio];
   screen.width = width;
   screen.height = height;
+  let audioContext;
   try {
-    while (!cancelled) {
-      playhead = Math.min(duration,from+(performance.now()-started)/1000);
-      refreshPlayhead();
-      byId('play').disabled = false;
-      if (playhead >= duration) break;
-      renderer.syncAudio(timeline,media,audioAssets,levels,playhead,status);
-      byId('empty').hidden = await paintMultitrack(renderer,context,playhead);
-      await new Promise(resolve => requestAnimationFrame(resolve));
+    renderer.validate();
+    status(record ? 'Preparing your multitrack export…' : 'Preparing preview…');
+    let entries = [], skipped = 0;
+    if (audibleClips(timeline,media,levels).length) {
+      const RealtimeContext = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+      if (typeof RealtimeContext !== 'function') throw new Error('Multitrack audio mixing is unavailable in this browser.');
+      audioContext = new RealtimeContext();
+      await audioContext.resume();
+      ({entries,skipped} = await prepareMultitrackAudio(audioContext,{timeline,media,audioAssets,levels,signal}));
+      if (!entries.length) {
+        await audioContext.close();
+        audioContext = undefined;
+      }
+    }
+    let previousPercent;
+    const progress = time => {
+      playhead = time;
+      refreshPlayhead(false);
+      const percent = Math.floor(time/duration*100);
+      if (record && previousPercent !== percent) {
+        previousPercent = percent;
+        status('Rendering multitrack video · ' + percent + '%');
+      }
+    };
+    const paint = async (time,abortSignal) => {
+      byId('empty').hidden = await renderer.paint(context,time,abortSignal);
+    };
+    const options = {duration,paint,signal,progress,audioContext,entries,levels,fps:Number(byId('frame-rate').value)};
+    const note = skipped ? ' · ' + skipped + ' audio clip(s) could not be decoded' : '';
+    if (record) {
+      const {file,format} = await recordComposition({...options,canvas:screen,
+        choice:byId('video-format').value,bitrate:videoBitrate(resolution,byId('video-quality').value,ratio),
+        retry:format => status('Restarting export in ' + format.toUpperCase() + '…')});
+      downloadOutput(file,format);
+      status('Film ready · ' + format.toUpperCase() + ' · ' + width + ' × ' + height + ' px' + note);
+    } else {
+      await playComposition({...options,from,destination:audioContext?.destination});
+      status('Preview finished' + note + '.');
     }
   } catch (error) {
-    status(error.message || 'Could not play this multitrack preview.');
+    status(error.message || 'Could not play or render the multitrack cut.');
   } finally {
     renderer.clear();
+    if (audioContext) await audioContext.close().catch(() => {});
     cancelPlayback = undefined;
     document.removeEventListener('visibilitychange',cancelWhenHidden);
-    byId('play').textContent = 'Preview';
+    byId('stop-render').hidden = true;
     setBusy(false);
     requestFrame();
   }
@@ -1321,7 +1401,7 @@ async function playMultitrack() {
 
 async function playSequence(record,retryFormat) {
   if (timeline?.enabled) {
-    if (!record) await playMultitrack();
+    await playMultitrack(record);
     return;
   }
   if (busy || !shots.length) return;
@@ -1520,26 +1600,46 @@ async function playSequence(record,retryFormat) {
   if (fallbackFormat) await playSequence(true,fallbackFormat);
 }
 
+function downloadOutput(file,extension) {
+  if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+  downloadUrl = URL.createObjectURL(file);
+  const link = byId('download');
+  const title = byId('title').value.trim().replace(/[^\p{L}\p{N}_ -]/gu,'');
+  link.href = downloadUrl;
+  link.download = (title || 'clipmochi') + '.' + extension;
+  link.hidden = false;
+  link.click();
+}
+
 async function downloadAudio() {
   if (busy || byId('export-audio').disabled) return;
   setBusy(true);
   byId('download').hidden = true;
-  status('Preparing your audio mix...');
+  status('Preparing your audio mix…');
+  const controller = new AbortController();
+  const {signal} = controller;
+  if (timeline?.enabled) {
+    byId('stop-render').hidden = false;
+    byId('stop-render').textContent = 'Cancel export';
+    cancelPlayback = () => {
+      controller.abort(new DOMException('Audio export cancelled.','AbortError'));
+      status('Cancelling audio export…');
+    };
+  }
   try {
-    const {file,skipped} = await renderAudioMix(shots,media,soundtrack,audioSettings(),voiceSettings());
-    if (downloadUrl) URL.revokeObjectURL(downloadUrl);
-    downloadUrl = URL.createObjectURL(file);
-    const link = byId('download');
-    const title = byId('title').value.trim().replace(/[^\p{L}\p{N}_ -]/gu,'');
-    link.href = downloadUrl;
-    link.download = (title || 'clipmochi') + '.wav';
-    link.hidden = false;
-    link.click();
-    status(skipped ? 'WAV ready. Audio could not be decoded from ' + skipped + ' shot(s).' : 'Audio ready · WAV');
+    const {file,skipped} = timeline?.enabled ?
+      await renderMultitrackWav({timeline,media,audioAssets,levels:multitrackLevels(),signal}) :
+      await renderAudioMix(shots,media,soundtrack,audioSettings(),voiceSettings());
+    signal.throwIfAborted();
+    downloadOutput(file,'wav');
+    status(skipped ? 'WAV ready · ' + skipped + ' audio clip(s) could not be decoded' : 'Audio ready · WAV');
   } catch (error) {
     status(error.message || 'Could not export the audio.');
   } finally {
+    byId('stop-render').hidden = true;
+    cancelPlayback = undefined;
     setBusy(false);
+    requestFrame();
   }
 }
 
@@ -1929,6 +2029,7 @@ byId('backup-project').addEventListener('click',() => void versionAction(async (
 byId('export').addEventListener('click',() => void playSequence(true));
 byId('export-thumbnail').addEventListener('click',() => void exportThumbnail());
 byId('export-audio').addEventListener('click',() => void downloadAudio());
+byId('stop-render').addEventListener('click',() => cancelPlayback?.());
 for (const id of ['title','prompt']) byId(id).addEventListener('input',queueTextSave);
 function queueTextSave() {
   if (storageReady && !archivedProject) {
@@ -2002,7 +2103,7 @@ function loadProjectState(saved) {
   shots = saved.shots;
   timeline = saved.timeline?.customized ? saved.timeline : undefined;
   audioAssets = saved.audioAssets ?? [];
-  multitrackPreview.clear();
+  clearMultitrackPreview();
   captions = saved.captions ?? [];
   showSubtitles = saved.showSubtitles ?? true;
   byId('burn-captions').checked = showSubtitles;

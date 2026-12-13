@@ -86,7 +86,12 @@
   <p class="hint" id="output-size"></p>
 </fieldset>
 </div>
-<div class="editing"><div class="preview"><canvas id="screen" width="960" height="540" aria-label="Film preview"></canvas><p id="empty">Your film will appear here.</p></div><div class="toolbar"><button class="button secondary" id="play" disabled>Preview</button><button class="button primary" id="export" disabled>Download video</button><button class="button secondary" id="export-audio" disabled>Download audio</button><button class="button secondary" id="export-thumbnail" type="button" disabled>Download frame as PNG</button></div><p class="status" id="status" role="status"></p><a class="button secondary" id="download" hidden>Save export</a><details class="storyboard-panel" id="storyboard" hidden>
+<div class="editing"><div class="preview"><canvas id="screen" width="960" height="540" aria-label="Film preview"></canvas><p id="empty">Your film will appear here.</p>
+  <div class="pip-frame" id="pip-frame" aria-hidden="true" hidden>
+    <span class="pip-guide" data-axis="x" hidden></span><span class="pip-guide" data-axis="y" hidden></span>
+    <div class="pip-bounds" id="pip-bounds"><span class="pip-handle"></span><span class="pip-handle"></span><span class="pip-handle"></span><span class="pip-handle"></span></div>
+  </div>
+</div><div class="toolbar"><button class="button secondary" id="play" disabled>Preview</button><button class="button primary" id="export" disabled>Download video</button><button class="button secondary" id="export-audio" disabled>Download audio</button><button class="button secondary" id="export-thumbnail" type="button" disabled>Download frame as PNG</button><button class="button secondary" id="stop-render" type="button" hidden>Cancel export</button></div><p class="status" id="status" role="status"></p><a class="button secondary" id="download" hidden>Save export</a><details class="storyboard-panel" id="storyboard" hidden>
   <summary>Storyboard</summary>
   <ol id="storyboard-scenes" aria-label="Story order"></ol>
   <p id="cut-unused" class="hint" hidden></p>
@@ -177,7 +182,7 @@
     </div>
     <div id="multitrack-inspector" class="multitrack-tools"></div>
     <p class="hint">Drag clips or enter a start time. Arrow keys nudge a clip by 0.1 s. Press S to split or Delete to remove the focused clip. Use Ctrl or Command + Z to undo, and hold Shift to redo.</p>
-    <p class="hint">Multitrack supports playback and PNG previews. Video and WAV rendering are available in the sequential editor.</p>
+    <p class="hint">Keep this tab visible during video export.</p>
     <p class="hint" id="multitrack-status" role="status"></p>
   </section>
 </div>

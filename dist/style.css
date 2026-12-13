@@ -229,3 +229,23 @@
 .multitrack-marker-rail { position: absolute; inset: 0 0 0 var(--track-header-width); pointer-events: none; }
 .multitrack-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #a6547b; z-index: 1; }
 #multitrack-workspace[hidden], #sequential-timeline[hidden] { display: none; }
+.clip-properties { flex-basis: 100%; margin-top: .4rem; padding: .5rem; border: 1px solid #ded2eb; border-radius: .7rem; }
+.keyframe-marker { position: absolute; bottom: 1px; width: 6px; height: 6px; background: #6946a1; transform: translateX(-50%) rotate(45deg); pointer-events: none; }
+.pip-frame { position: absolute; z-index: 1; pointer-events: none; }
+.pip-bounds {
+  position: absolute; border: 2px solid #ede0fc; outline: 1px solid #633c91;
+  pointer-events: auto; cursor: move; touch-action: none;
+}
+.pip-bounds.pip-locked { pointer-events: none; border-style: dashed; }
+.pip-handle {
+  position: absolute; width: .95rem; height: .95rem; border-radius: .24rem;
+  background: #fcf7ff; border: 1px solid #633c91;
+}
+.pip-handle:nth-child(1) { top: 0; left: 0; transform: translate(-50%,-50%); cursor: nwse-resize; }
+.pip-handle:nth-child(2) { top: 0; right: 0; transform: translate(50%,-50%); cursor: nesw-resize; }
+.pip-handle:nth-child(3) { bottom: 0; left: 0; transform: translate(-50%,50%); cursor: nesw-resize; }
+.pip-handle:nth-child(4) { bottom: 0; right: 0; transform: translate(50%,50%); cursor: nwse-resize; }
+.pip-locked .pip-handle { display: none; }
+.pip-guide { position: absolute; background: #f2e6ff; box-shadow: 0 0 2px #593686; }
+.pip-guide[data-axis="x"] { inset-block: 0; width: 1px; }
+.pip-guide[data-axis="y"] { inset-inline: 0; height: 1px; }
