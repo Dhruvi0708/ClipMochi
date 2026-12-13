@@ -504,17 +504,62 @@ test('records a multitrack video with an audio stream and selected output dimens
   await row.getByRole('button',{name:'Add clip to Text'}).click();
   await page.locator('#resolution').selectOption('480');
   await page.locator('#ratio').selectOption('square');
+  const diagnostics = [];
+  page.on('pageerror',error => diagnostics.push('page error: ' + error.message));
   await page.evaluate(() => {
     const Recorder = window.MediaRecorder;
     window.recordedAudio = [];
+    window.exportLifecycle = [];
+    const add = (...event) => window.exportLifecycle.push(event);
+    const Context = window.AudioContext;
+    const resume = Context.prototype.resume;
+    const decode = Context.prototype.decodeAudioData;
+    Context.prototype.resume = async function(...args) {
+      add('audio resume requested',this.state);
+      const result = await resume.apply(this,args);
+      add('audio resumed',this.state,this.currentTime);
+      return result;
+    };
+    Context.prototype.decodeAudioData = async function(...args) {
+      add('audio decode started');
+      const result = await decode.apply(this,args);
+      add('audio decoded',result.duration);
+      return result;
+    };
     window.MediaRecorder = class extends Recorder {
       constructor(stream,options) {
+        add('recorder requested',options.mimeType,stream.getAudioTracks().length);
         super(stream,options);
         window.recordedAudio.push(stream.getAudioTracks().length);
+        for (const kind of ['start','dataavailable','error','stop']) {
+          this.addEventListener(kind,event => add(kind,this.state,event.data?.size ?? event.error?.name));
+        }
+      }
+      start(...args) {
+        add('recorder start called',this.state);
+        return super.start(...args);
+      }
+      stop() {
+        add('recorder stop called',this.state);
+        return super.stop();
       }
     };
+    const status = document.getElementById('status');
+    new MutationObserver(() => add('status',status.textContent)).observe(status,{childList:true});
+    document.getElementById('download').addEventListener('click',event =>
+      add('download click',event.currentTarget.download));
   });
-  const video = await downloadFrom(page,'Download video');
+  let video;
+  try {
+    const [download] = await Promise.all([
+      page.waitForEvent('download',{timeout:20000}),
+      page.getByRole('button',{name:'Download video',exact:true}).click()
+    ]);
+    video = {name:download.suggestedFilename(),bytes:await readFile(await download.path())};
+  } catch (error) {
+    const lifecycle = await page.evaluate(() => window.exportLifecycle);
+    throw new Error('Multitrack export did not download. ' + JSON.stringify({lifecycle,diagnostics}),{cause:error});
+  }
   expect(video.name).toMatch(/\.(mp4|webm)$/);
   expect(video.bytes.length).toBeGreaterThan(500);
   await expect(page.locator('#status')).toContainText('480 × 480 px');
