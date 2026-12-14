@@ -153,7 +153,8 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
     if (!timeline?.enabled || !selection) return;
     const track = timeline.tracks.find(track => track.clips.some(clip => clip.id === selection));
     const clip = track?.clips.find(clip => clip.id === selection);
-    if (clip) return {track,clip,playhead,busy,asset:project.media.find(asset => asset.id === clip.mediaId)};
+    if (clip) return {track,clip,playhead,busy,asset:project.media.find(asset => asset.id === clip.mediaId),
+      maskHandles:Boolean(inspectorPreferences.get(clip.id)?.maskHandles)};
   }
 
   function render() {
@@ -287,7 +288,7 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
     if (selectedClip) {
       if (!inspectorPreferences.has(selectedClip.id)) inspectorPreferences.set(selectedClip.id,{});
       const properties = clipInspector({clip:selectedClip,track:selectedTrack,playhead:() => state().playhead,
-        edit,seek,busy,preferences:inspectorPreferences.get(selectedClip.id)});
+        edit,seek,busy,preferences:inspectorPreferences.get(selectedClip.id),refreshPreview:onSelection});
       updateProperties = properties.update;
       inspector.append(...clipControls(selectedTrack,selectedClip,timeline,busy),properties.panel);
     }

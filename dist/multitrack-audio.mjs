@@ -4,6 +4,7 @@ import {musicLevel} from './export-settings.mjs';
 import {encodeWave} from './audio-export.mjs';
 import {animatedValue} from './project/clip-animation.mjs';
 import {waveInfo} from './project/wave-duration.mjs';
+import {clipSourceTime,sourceDistance} from './project/clip-source-time.mjs';
 
 const maxDecodedBytes = 256*1024*1024;
 const sampleRate = 44100;
@@ -107,7 +108,7 @@ export function scheduleMultitrackAudio(context,destination,entries,levels,ancho
         gain.gain.linearRampToValueAtTime(valueAt(local+offset),when+offset);
       }
     }
-    source.start(when,clip.sourceStart+local*clip.rate,(playLength-local)*clip.rate);
+    source.start(when,clipSourceTime(clip,local),sourceDistance(clip,playLength)-sourceDistance(clip,local));
     nodes.push(source);
   }
   return () => {

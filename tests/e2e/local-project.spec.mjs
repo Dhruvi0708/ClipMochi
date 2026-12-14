@@ -662,6 +662,195 @@ test('restarts a failed recording from the beginning and releases capture tracks
   expect(await page.evaluate(() => window.captureChecks.stopped)).toBe(4);
 });
 
+function previewPixels(page,points) {
+  return page.locator('#screen').evaluate((canvas,samples) =>
+    samples.map(([x,y]) => Array.from(canvas.getContext('2d').getImageData(canvas.width*x,canvas.height*y,1,1).data)),points);
+}
+
+async function outputPixels(page,bytes,points,format = 'image/png',time = 0) {
+  return page.evaluate(async ({data,points,format,time}) => {
+    const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(data),character => character.charCodeAt(0))],
+      {type:format}));
+    const isVideo = format.startsWith('video/');
+    const visual = isVideo ? document.createElement('video') : new Image();
+    const ready = event => new Promise((resolve,reject) => {
+      const timer = setTimeout(() => reject(new Error('Output did not decode in time.')),8000);
+      visual.addEventListener(event,() => { clearTimeout(timer); resolve(); },{once:true});
+      visual.addEventListener('error',() => { clearTimeout(timer); reject(visual.error ?? new Error('Output did not decode.')); },{once:true});
+    });
+    try {
+      const loaded = ready(isVideo ? 'loadeddata' : 'load');
+      visual.src = url;
+      await loaded;
+      if (isVideo && time) {
+        const sought = ready('seeked');
+        visual.currentTime = time;
+        await sought;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = visual.videoWidth || visual.width;
+      canvas.height = visual.videoHeight || visual.height;
+      const context = canvas.getContext('2d');
+      context.drawImage(visual,0,0);
+      return points.map(([x,y]) => Array.from(context.getImageData(canvas.width*x,canvas.height*y,1,1).data));
+    } finally {
+      visual.removeAttribute('src');
+      if (isVideo) visual.load();
+      URL.revokeObjectURL(url);
+    }
+  },{data:bytes.toString('base64'),points,format,time});
+}
+
+test('edits rectangle and ellipse masks, preserves feathered PiP pixels, and restores a named version',async ({page}) => {
+  test.setTimeout(90000);
+  await studioProject(page,'Feathered layers');
+  await addPhoto(page,'Base.png','#ff2222');
+  await page.locator('#media').setInputFiles(await photo(page,'Top.png','#2222ff'));
+  await expect(page.getByRole('button',{name:'Add Top.png to timeline',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await addTrack(page,'overlay');
+  const lane = page.locator('.multitrack-row').filter({has:page.locator('[data-track-type="overlay"]')});
+  await lane.getByLabel('Source media').selectOption({label:'Top.png'});
+  await lane.getByRole('button',{name:'Add clip to Overlay'}).click();
+  await page.getByRole('button',{name:/Top.png at 0.00 seconds/}).click();
+  await page.getByText('Mask',{exact:true}).click();
+  const shape = page.getByRole('combobox',{name:'Mask shape',exact:true});
+  await shape.selectOption('rectangle');
+  const set = async (name,value) => {
+    const field = page.getByRole('spinbutton',{name,exact:true});
+    await field.fill(value);
+    await field.press('Tab');
+  };
+  await set('Mask width (%)','60');
+  await set('Mask height (%)','60');
+  const blueCorner = async () => {
+    const [[red,,blue]] = await previewPixels(page,[[.23,.23]]);
+    return blue > red;
+  };
+  await expect.poll(blueCorner).toBe(true);
+  await shape.selectOption('ellipse');
+  await expect.poll(blueCorner).toBe(false);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect.poll(blueCorner).toBe(true);
+  await page.getByRole('button',{name:'Redo',exact:true}).click();
+  await expect.poll(blueCorner).toBe(false);
+  await shape.selectOption('rectangle');
+  await set('Feather (%)','25');
+  await expect.poll(async () => {
+    const [[red,,blue]] = await previewPixels(page,[[.235,.5]]);
+    return red > 65 && blue > 65;
+  }).toBe(true);
+  await set('Mask rotation (°)','12');
+  await set('Position X (%)','10');
+  const bounds = page.locator('#pip-bounds.pip-mask');
+  await bounds.scrollIntoViewIfNeeded();
+  const box = await bounds.boundingBox();
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+  await page.mouse.down();
+  await page.mouse.move(box.x+box.width/2+22,box.y+box.height/2,{steps:4});
+  await page.mouse.up();
+  const maskX = page.getByRole('spinbutton',{name:'Mask X (%)',exact:true});
+  await expect.poll(async () => Number(await maskX.inputValue())).toBeGreaterThan(1);
+  await set('Scale (%)','75');
+  const points = [[.13,.5],[.38,.5],[.63,.5],[.91,.5]];
+  const png = await downloadFrom(page,'Download frame as PNG');
+  const expected = (await previewPixels(page,points)).flat();
+  (await outputPixels(page,png.bytes,points)).flat().forEach((value,index) =>
+    expect(Math.abs(value-expected[index])).toBeLessThanOrEqual(5));
+  await page.getByText('Version history',{exact:true}).click();
+  await page.getByLabel('Version name',{exact:true}).fill('Feathered mask');
+  await page.getByRole('button',{name:'Save version',exact:true}).click();
+  const restore = page.getByRole('button',{name:'Restore Feathered mask',exact:true});
+  await expect(restore).toBeVisible();
+  await shape.selectOption('');
+  await restore.click();
+  await expect(page.getByRole('button',{name:/Top.png at 0.00 seconds/})).toBeVisible();
+  const backup = await readBackup(new Blob([(await downloadBackup(page)).bytes]));
+  expect(backup.project.timeline.tracks[0].clips[0].mask).toMatchObject({shape:'rectangle',feather:25,rotation:12});
+  expect(backup.versions.some(version => version.label === 'Feathered mask')).toBe(true);
+});
+
+test('seeks a reversed speed ramp through preview, masked video export, and a portable backup',async ({page}) => {
+  test.setTimeout(90000);
+  await studioProject(page,'Reverse and ramp');
+  const fixture = await readFile(new URL('../fixtures/red-blue.webm',import.meta.url));
+  const capabilities = await page.evaluate(async data => {
+    const video = document.createElement('video');
+    const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(data),value => value.charCodeAt(0))],{type:'video/webm'}));
+    let timer;
+    let source;
+    try {
+      source = await new Promise(resolve => {
+        video.onloadeddata = () => resolve(true);
+        video.onerror = () => resolve(false);
+        timer = setTimeout(() => resolve(false),5000);
+        video.src = url;
+      });
+    } finally {
+      clearTimeout(timer);
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(url);
+    }
+    return {source,capture:typeof HTMLCanvasElement.prototype.captureStream === 'function' &&
+      ['video/mp4','video/webm;codecs=vp8','video/webm'].some(type => window.MediaRecorder?.isTypeSupported(type))};
+  },fixture.toString('base64'));
+  test.skip(!capabilities.source,'This runtime cannot decode the generated VP9 source fixture.');
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await page.locator('#media').setInputFiles({
+    name:'Red then blue.webm',mimeType:'video/webm',buffer:fixture
+  });
+  await page.getByRole('button',{name:'Add Red then blue.webm to timeline',exact:true}).click();
+  await page.getByRole('button',{name:/Red then blue.webm at 0.00 seconds/}).click();
+  await page.getByText('Playback and speed',{exact:true}).click();
+  const reverse = page.getByRole('checkbox',{name:'Reverse video',exact:true});
+  await reverse.check();
+  await expect(page.getByText('Source audio is muted for this clip.',{exact:false})).toBeVisible();
+  await page.getByRole('combobox',{name:'Speed ramp preset',exact:true}).selectOption('slow-fast-slow');
+  await page.getByText('Custom speed points',{exact:true}).click();
+  await page.getByRole('textbox',{name:'Speed points (timeline %, speed ×)',exact:true}).fill('0, 0.5\n100, 1.5');
+  await page.getByRole('button',{name:'Apply speed points',exact:true}).click();
+  const blueCenter = async () => {
+    const [[red,,blue]] = await previewPixels(page,[[.5,.5]]);
+    return blue > red;
+  };
+  await page.locator('#scrub').fill('.2');
+  await expect.poll(blueCenter).toBe(true);
+  await page.locator('#scrub').fill('1.7');
+  await expect.poll(blueCenter).toBe(false);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await page.getByRole('button',{name:'Redo',exact:true}).click();
+  await page.getByText('Mask',{exact:true}).click();
+  await page.getByRole('combobox',{name:'Mask shape',exact:true}).selectOption('rectangle');
+  const outsideAndCenter = [[.08,.5],[.5,.5]];
+  if (capabilities.capture) {
+    await page.locator('#resolution').selectOption('480');
+    const [download] = await Promise.all([
+      page.waitForEvent('download',{timeout:20000}),
+      page.getByRole('button',{name:'Download video',exact:true}).click()
+    ]);
+    const bytes = await readFile(await download.path());
+    const format = download.suggestedFilename().endsWith('.webm') ? 'video/webm' : 'video/mp4';
+    const [edge,center] = await outputPixels(page,bytes,outsideAndCenter,format,.25);
+    expect(center[2]-center[0]).toBeGreaterThan(45);
+    expect(edge[2]).toBeLessThan(78);
+  }
+  const originalUrl = page.url();
+  const file = await downloadBackup(page);
+  const backup = await readBackup(new Blob([file.bytes]));
+  expect(backup.project.timeline.tracks[0].clips[0]).toMatchObject({
+    reverse:true,speedCurve:{points:[[0,.5],[1,1.5]]},mask:{shape:'rectangle'}
+  });
+  expect(Buffer.from(await backup.project.media[0].file.arrayBuffer())).toEqual(fixture);
+  await page.goto('/projects.html');
+  await page.locator('#backup-file').setInputFiles({name:file.name,mimeType:'application/octet-stream',buffer:file.bytes});
+  await page.waitForURL(/studio\.html\?project=/);
+  expect(page.url()).not.toBe(originalUrl);
+  await page.getByRole('button',{name:/Red then blue.webm at 0.00 seconds/}).click();
+  await page.locator('#scrub').fill('.2');
+  await expect.poll(blueCenter).toBe(true);
+});
+
 test('persists and backs up a 32 MiB original',async ({page,browserName},info) => {
   test.setTimeout(90000);
   await studioProject(page,'Storage evaluation');

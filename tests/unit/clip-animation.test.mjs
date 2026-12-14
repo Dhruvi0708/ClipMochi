@@ -40,7 +40,7 @@ describe('clip animation and composition',() => {
     const previous = project();
     delete previous.timeline.tracks[0].clips[0].keyframes;
     const migrated = readSnapshot(previous);
-    expect(migrated.schemaVersion).toBe(3);
+    expect(migrated.schemaVersion).toBe(4);
     expect(animatedValue(migrated.timeline.tracks[0].clips[0],'opacity',0)).toBe(100);
     expect(previous.schemaVersion).toBe(2);
     const invalid = project();

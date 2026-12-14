@@ -9,7 +9,7 @@ npx playwright install chromium firefox webkit
 npm run test:e2e
 ```
 
-On a fresh Linux runner use `npx playwright install --with-deps chromium firefox webkit` to install the browser system libraries. The GitHub workflow uses the official Playwright container pinned to the package version and image digest. Its steps install Node dependencies, run unit checks, build the site, and test all three browser engines. [Playwright container documentation](https://playwright.dev/docs/docker)
+On a fresh Linux runner use `npx playwright install --with-deps chromium firefox webkit` to install the browser system libraries. The GitHub workflow installs Node dependencies, runs unit checks and builds the site, then runs all three browser engines in the official Playwright container pinned to the package version and image digest. It mounts a virtual PulseAudio output for the real Firefox audio capture test and uploads Playwright traces on failure. [Playwright container documentation](https://playwright.dev/docs/docker)
 
 ## What the suites exercise
 
@@ -43,3 +43,11 @@ The Milestone 2 Windows run passed all 24 unit tests and the production build wi
 Unit tests exercise all five easing modes, migration from schema 2, independent animation data after splitting, stable source times and easing after a trim, key deletion and retiming, overlap limits, and audio gain. Browser tests use generated pictures and tones. They compare PNG samples to preview pixels at the same timeline timestamp, exercise drag and resize, undo, redo, reload and backed-up keyframes, and check the WAV header, duration, signal levels, and muted intervals. On browsers with Canvas recording, the suite records multitrack video with an audio track. Encoder mocks verify restart from the first frame, fallback after empty output or an encoder error, and track cleanup after cancellation or a visibility change.
 
 On Windows with Node.js 24, `npm run check` passed 34 unit tests and the production build. `npm run test:e2e -- --workers=3 --timeout=90000` passed 39 cases across Chromium, Firefox and WebKit. Windows WebKit skipped two native video recording cases and one offline WAV case because its runtime lacked the required capabilities. Both Chromium and Firefox produced video with an audio stream and a non-silent WAV. The longer local deadline accommodated Firefox runs that exceeded the default deadline under browser load.
+
+## Phase F checks
+
+The initial Linux run timed out waiting for the Firefox export download. The pinned-container reproduction showed `AudioContext.resume()` still pending in the suspended state before the recorder was created. The isolation run with a virtual audio sink passed the real Firefox export and the new cancellation and startup deadline case. It passed 43 Playwright cases and skipped two codec-dependent cases. [Initial failure](https://github.com/Dhruvi0708/ClipMochi/actions/runs/49107565075) · [Instrumented reproduction](https://github.com/Dhruvi0708/ClipMochi/actions/runs/49109072119) · [Reliability check](https://github.com/Dhruvi0708/ClipMochi/actions/runs/49109646261)
+
+Phase F uses a generated, silent VP9 fixture with red and blue frames to check native seeks and video export without private media. The browser test probes actual decoding because a reported codec capability can differ from runtime decoding. Mask tests compare preview and PNG pixels, check the feathered edge and verify a named version. Retiming tests check source-bound validation, curve integration, keyframe continuity through reverse trims and splits, and portable backup restoration.
+
+The complete Phase F Windows run passed 40 unit tests and the production build with `npm run check`. Playwright passed 47 cases with `npm run test:e2e -- --workers=3 --timeout=90000`. Windows WebKit skipped two native video recording cases, one offline WAV case and the native VP9 fixture case. Chromium and Firefox verified the reversed clip's masked video export and restored the original media and edit data from a portable backup.

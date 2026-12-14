@@ -29,11 +29,12 @@ Deployment cutover is a separate approval. The current static Site still uses it
 - [x] Phase C defines ordering and source-time mapping and validates them with overlapping Canvas preview, audio audition and PNG export.
 - [x] Phase D shares the multitrack composition planner across preview and PNG, adds real-time MP4/WebM export with capability detection and retry, and adds WAV rendering through the shared audio mix.
 - [x] Phase E adds picture-in-picture transforms, selection handles, layout presets and alignment guides, plus schema 3 keyframes for position, scale, rotation, opacity and volume.
-- [ ] Next batch adds masks, reverse playback and speed ramps, then advanced transitions, grading, stabilization, smart reframing and proxy previews. A timestamp-driven encoder beyond real-time Canvas recording remains later work.
+- [x] Phase F adds rectangle and ellipse masks with feathering, reverse video and speed ramps. It bounds browser export startup and recorder waits and verifies Linux Firefox against a virtual audio output in CI.
+- [ ] Next priorities are proxy previews for seek-heavy edits, advanced transitions and grading. Stabilization, subject-aware reframing and timestamp-driven encoding remain later work.
 
 ## Remaining milestones in implementation order
 
-1. **Professional editing engine** — Extend multitrack effects and time control with masks, reverse playback and speed ramps. Then advance grading, proxy support and deterministic export.
+1. **Professional editing engine** — Add proxy media for responsive seeking, then expand transitions, grading, and deterministic export.
 2. **Intelligent footage understanding** — Isolate sampling and quality analysis. Add blur and shake analysis, perceptual near-duplicates and actionable review.
 3. **Milo AI Director** — Add guided creation, validated edit proposals, previews, confirmation, and undo.
 4. **Creative intelligence** — Extend the Emotion Curve and alternate cuts. Add timestamp-based Memory Reconstruction, reference-style analysis, Smart B-roll and opt-in preferences.

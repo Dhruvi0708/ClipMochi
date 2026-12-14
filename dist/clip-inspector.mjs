@@ -1,4 +1,6 @@
 import {animatedValue,clipProperties,easings,properties,visibleKeys,visualProperties} from './project/clip-animation.mjs';
+import {defaultMask,maskLimits} from './project/clip-mask.mjs';
+import {activeSpeedPoints,speedPresets} from './project/clip-source-time.mjs';
 
 function labeled(text,control) {
   const label = document.createElement('label');
@@ -25,7 +27,105 @@ function button(text,disabled,handler) {
   return control;
 }
 
-export function clipInspector({clip,track,playhead,edit,seek,busy,preferences}) {
+function group(title,open,change) {
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = title;
+  details.append(summary);
+  details.open = Boolean(open);
+  details.addEventListener('toggle',() => change(details.open));
+  const row = document.createElement('div');
+  row.className = 'multitrack-tools';
+  details.append(row);
+  return {details,row};
+}
+
+function maskControls(clip,id,preferences,disabled,edit,refreshPreview) {
+  const {details,row} = group('Mask',preferences.maskOpen,value => { preferences.maskOpen = value; });
+  const shape = document.createElement('select');
+  for (const [value,name] of [['','No mask'],['rectangle','Rectangle'],['ellipse','Ellipse']]) shape.add(new Option(name,value));
+  shape.disabled = disabled;
+  shape.value = clip.mask?.shape ?? '';
+  const apply = values => edit({...id,type:'clip-mask',values});
+  shape.addEventListener('change',() => {
+    preferences.maskOpen = true;
+    preferences.maskHandles = Boolean(shape.value);
+    apply(shape.value ? {shape:shape.value} : undefined);
+  });
+  row.append(labeled('Mask shape',shape));
+  if (clip.mask) {
+    for (const [key,{label,min,max}] of Object.entries(maskLimits)) {
+      const input = number(clip.mask[key],min,max);
+      input.disabled = disabled;
+      input.title = key === 'feather' ? 'Fade the alpha inward from the mask edge.' : 'Measured in the clip’s frame before placement.';
+      input.dataset.focusKey = clip.id + ':mask:' + key;
+      input.addEventListener('change',() => {
+        preferences.maskOpen = true;
+        apply({[key]:input.valueAsNumber});
+      });
+      row.append(labeled(label,input));
+    }
+    const handles = document.createElement('input');
+    handles.type = 'checkbox';
+    handles.checked = Boolean(preferences.maskHandles);
+    handles.disabled = disabled;
+    handles.addEventListener('change',() => {
+      preferences.maskHandles = handles.checked;
+      refreshPreview();
+    });
+    row.append(labeled('Edit mask handles',handles),
+      button('Reset mask',disabled,() => apply(defaultMask(clip.mask.shape))),
+      button('Remove mask',disabled,() => { preferences.maskHandles = false; apply(); }));
+  }
+  return details;
+}
+
+function speedControls(clip,id,preferences,disabled,edit) {
+  const {details,row} = group('Playback and speed',preferences.speedOpen,value => { preferences.speedOpen = value; });
+  const reverse = document.createElement('input');
+  reverse.type = 'checkbox';
+  reverse.checked = Boolean(clip.reverse);
+  reverse.disabled = disabled;
+  reverse.addEventListener('change',() => {
+    preferences.speedOpen = true;
+    edit({...id,type:'clip-reverse',enabled:reverse.checked});
+  });
+  const ramp = document.createElement('select');
+  ramp.add(new Option('Choose a preset',''));
+  ramp.add(new Option('Slow–fast–slow','slow-fast-slow'));
+  ramp.add(new Option('Fast–slow–fast','fast-slow-fast'));
+  ramp.disabled = disabled;
+  const apply = points => {
+    preferences.speedOpen = true;
+    edit({...id,type:'clip-speed',points});
+  };
+  ramp.addEventListener('change',() => { if (ramp.value) apply(speedPresets[ramp.value]); });
+  row.append(labeled('Reverse video',reverse),labeled('Speed ramp preset',ramp),
+    button('Reset speed ramp',disabled || !clip.speedCurve,() => apply()));
+  const custom = group('Custom speed points',preferences.customSpeedOpen,value => { preferences.customSpeedOpen = value; });
+  const points = document.createElement('textarea');
+  points.rows = 4;
+  points.cols = 24;
+  points.disabled = disabled;
+  points.value = activeSpeedPoints(clip).map(([at,speed]) =>
+    Number((at*100).toFixed(3)) + ', ' + Number(speed.toFixed(3))).join('\n');
+  points.title = 'One timeline percentage and speed per line. Include 0% and 100%.';
+  custom.row.append(labeled('Speed points (timeline %, speed ×)',points),button('Apply speed points',disabled,() => {
+    preferences.customSpeedOpen = true;
+    const values = points.value.trim().split(/\r?\n/).map(line =>
+      line.split(',').map((cell,index) => cell.trim() ? Number(cell)/(index === 0 ? 100 : 1) : NaN));
+    apply(values);
+  }));
+  const note = document.createElement('p');
+  note.className = 'hint';
+  note.textContent = clip.reverse || clip.speedCurve ?
+    'Source audio is muted for this clip. Music and narration tracks still play.' :
+    'Reverse playback and speed ramps mute the clip’s source audio.';
+  details.append(custom.details,note);
+  return details;
+}
+
+export function clipInspector({clip,track,playhead,edit,seek,busy,preferences,refreshPreview}) {
   const panel = document.createElement('section');
   panel.className = 'clip-properties';
   panel.setAttribute('aria-label','Clip properties and keyframes');
@@ -121,6 +221,10 @@ export function clipInspector({clip,track,playhead,edit,seek,busy,preferences}) 
   animation.append(labeled('Keyframe property',property),labeled('Keyframe',keyList),labeled('Clip time (s)',time),
     labeled('Keyframe value',value),labeled('Easing to next keyframe',easing),add,apply,remove);
   panel.append(animation);
+  if (clip.kind === 'photo' || clip.kind === 'video') {
+    panel.append(maskControls(clip,id,preferences,disabled,edit,refreshPreview));
+  }
+  if (clip.kind === 'video') panel.append(speedControls(clip,id,preferences,disabled,edit));
   return {panel,update() {
     for (const [key,input] of inputs) {
       if (input !== document.activeElement) input.value = Math.round(animatedValue(clip,key,localTime())*10000)/10000;

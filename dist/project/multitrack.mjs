@@ -1,4 +1,6 @@
 import {editAnimation,validAnimation} from './clip-animation.mjs';
+import {clipSourceTime,hasForwardAudio,setSpeedPoints,sourceDistance,trimSourceTime,validSourceTiming} from './clip-source-time.mjs';
+import {defaultMask,validMask} from './clip-mask.mjs';
 
 export const trackLabels = {
   video:'Video', photo:'Photo', overlay:'Overlay', text:'Text', music:'Music', narration:'Narration'
@@ -63,7 +65,8 @@ export function validateTimeline(timeline,project) {
       if (!isId(clip?.id) || ids.has(clip.id) || !trackAccepts(track.type,clip.kind) ||
           ![clip.start,clip.length,clip.sourceStart].every(finite) || clip.start < 0 ||
           clip.length <= 0 || clip.start+clip.length > maxTime || clip.sourceStart < 0 ||
-          clip.sourceStart+clip.length*clip.rate > maxTime || !rates.includes(clip.rate) || !validAnimation(clip)) fail();
+          !rates.includes(clip.rate) || !validSourceTiming(clip) || !validMask(clip) ||
+          clip.sourceStart+sourceDistance(clip,clip.length) > maxTime || !validAnimation(clip)) fail();
       ids.add(clip.id);
       if (visualTrack(clip.kind)) {
         const asset = assets.get(clip.mediaId);
@@ -71,7 +74,7 @@ export function validateTimeline(timeline,project) {
         const numeric = ['rotation','frameScale','frameX','frameY','brightness','contrast','saturation',
           'motionStart','motionEnd','volume'];
         if (!asset || assetKind(asset) !== clip.kind || (clip.kind === 'video' &&
-            (!finite(asset.duration) || clip.sourceStart+clip.length*clip.rate > asset.duration+.02)) ||
+            (!finite(asset.duration) || clip.sourceStart+sourceDistance(clip,clip.length) > asset.duration+.02)) ||
             (data != null && (typeof data !== 'object' || Array.isArray(data) ||
               !numeric.every(key => data[key] == null || finite(data[key])) ||
               (data.caption != null && typeof data.caption !== 'string')))) fail();
@@ -97,7 +100,7 @@ export function compositionLayers(timeline) {
     if (!track.visible) continue;
     for (const clip of track.clips) {
       if (!audio(track.type)) layers.visual.push(clip);
-      if (!track.muted && (audio(track.type) || (clip.kind === 'video' && !clip.appearance?.muted))) {
+      if (!track.muted && (audio(track.type) || (clip.kind === 'video' && !clip.appearance?.muted && hasForwardAudio(clip)))) {
         layers.audio.push(clip);
       }
     }
@@ -109,7 +112,7 @@ export function compositionAt(timeline,time,layers = compositionLayers(timeline)
   const at = time === duration ? Math.max(0,time-.000001) : time;
   const samples = clips => clips.flatMap(clip => {
     const offset = at-clip.start;
-    return offset >= 0 && offset < clip.length ? [{clip,offset,sourceTime:clip.sourceStart+offset*clip.rate}] : [];
+    return offset >= 0 && offset < clip.length ? [{clip,offset,sourceTime:clipSourceTime(clip,offset)}] : [];
   });
   return {visual:samples(layers.visual),audio:samples(layers.audio)};
 }
@@ -132,7 +135,7 @@ function trimRange(clip,head,tail) {
     clip.appearance = {...appearance,motionStart:start+(end-start)*head/length,motionEnd:end-(end-start)*tail/length};
   }
   clip.start += head;
-  clip.sourceStart += head*clip.rate;
+  trimSourceTime(clip,head,tail);
   if (clip.keyframes) clip.keyframeOffset = (clip.keyframeOffset ?? 0)+head;
   clip.length -= head+tail;
   return clip;
@@ -189,6 +192,13 @@ export function editTimeline(timeline,operation,project) {
       const right = trimRange({...structuredClone(clip),id:crypto.randomUUID()},offset,0);
       trimRange(clip,0,clip.length-offset);
       track.clips.splice(clipIndex+1,0,right);
+    } else if (type === 'clip-mask') {
+      if (operation.values === undefined) delete clip.mask;
+      else clip.mask = {...(clip.mask ?? defaultMask(operation.values.shape)),...operation.values};
+    } else if (type === 'clip-reverse') {
+      clip.reverse = operation.enabled;
+    } else if (type === 'clip-speed') {
+      setSpeedPoints(clip,operation.points);
     } else if (['clip-transform','reset-transform','keyframe-set','keyframe-delete'].includes(type)) {
       editAnimation(clip,operation);
     } else {

@@ -3,6 +3,7 @@ import {visualTransform} from './project/clip-animation.mjs';
 import {drawShotImage} from './shot-appearance.mjs';
 import {drawTitle,drawSubtitles} from './editor-text.mjs';
 import {subtitlesAt} from './subtitles.mjs';
+import {createMaskRenderer} from './canvas-mask.mjs';
 
 export function releaseVisual(element) {
   if (element instanceof HTMLMediaElement) {
@@ -18,6 +19,7 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
   const layers = compositionLayers(timeline);
   const duration = timelineDuration(timeline);
   const lifetime = new AbortController();
+  const masks = createMaskRenderer();
 
   async function resolveVisual(sample,signal) {
     const {clip,sourceTime} = sample;
@@ -41,6 +43,7 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
       lifetime.abort();
       for (const element of opened.values()) releaseVisual(element);
       opened.clear();
+      masks.clear();
     },
     validate() { enforceOverlap(layers.visual.filter(clip => clip.mediaId),'visual'); },
     async paint(target,time,signal = lifetime.signal,shouldPaint = () => true,draft) {
@@ -66,7 +69,9 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
       for (const {value:{clip,offset,element}} of resolved) {
         const shot = {...clip.appearance,length:clip.length};
         const transform = visualTransform(clip,offset);
-        if (draft?.clipId === clip.id) Object.assign(transform,draft.values);
+        const activeDraft = draft?.clipId === clip.id ? draft : undefined;
+        if (activeDraft?.values) Object.assign(transform,activeDraft.values);
+        const mask = activeDraft?.mask ?? clip.mask;
         const {x,y,scale,rotation,opacity} = transform;
         target.save();
         try {
@@ -77,9 +82,13 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
           target.beginPath();
           target.rect(0,0,width,height);
           target.clip();
-          if (element) drawShotImage(target,element,shot,preset,opacity/100,offset,false);
-          else shot.caption = clip.text;
-          drawTitle(target,shot,offset,Boolean(subtitle),opacity/100);
+          const draw = (surface,alpha) => {
+            if (element) drawShotImage(surface,element,shot,preset,alpha,offset,false);
+            else shot.caption = clip.text;
+            drawTitle(surface,shot,offset,Boolean(subtitle),alpha);
+          };
+          if (mask) masks.draw(target,mask,opacity/100,draw);
+          else draw(target,opacity/100);
         } finally { target.restore(); }
       }
       drawSubtitles(target,subtitle,subtitleStyle);
