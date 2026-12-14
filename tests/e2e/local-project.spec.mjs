@@ -335,6 +335,7 @@ test('migrates a stored legacy snapshot and preserves multitrack audio, recovery
   expect(Buffer.from(await decoded.project.audioAssets[0].file.arrayBuffer())).toEqual(wav);
   expect(decoded.versions[0].snapshot.timeline.tracks[0].muted).toBe(false);
   await page.goto('/projects.html');
+  await expect(page.getByRole('button',{name:'Import backup',exact:true})).toBeEnabled();
   await page.locator('#backup-file').setInputFiles({name:backup.name,mimeType:'application/octet-stream',buffer:backup.bytes});
   await page.waitForURL(/studio\.html\?project=/);
   expect(page.url()).not.toBe(original);
@@ -843,6 +844,7 @@ test('seeks a reversed speed ramp through preview, masked video export, and a po
   });
   expect(Buffer.from(await backup.project.media[0].file.arrayBuffer())).toEqual(fixture);
   await page.goto('/projects.html');
+  await expect(page.getByRole('button',{name:'Import backup',exact:true})).toBeEnabled();
   await page.locator('#backup-file').setInputFiles({name:file.name,mimeType:'application/octet-stream',buffer:file.bytes});
   await page.waitForURL(/studio\.html\?project=/);
   expect(page.url()).not.toBe(originalUrl);

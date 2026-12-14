@@ -237,6 +237,7 @@
   pointer-events: auto; cursor: move; touch-action: none;
 }
 .pip-bounds.pip-locked { pointer-events: none; border-style: dashed; }
+.multitrack-decoder { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; z-index: -1; pointer-events: none; }
 .pip-bounds.pip-mask { border-color: #ffe2eb; outline-color: #a65178; }
 .pip-mask-ellipse { border-radius: 50%; }
 .clip-properties details { padding: .35rem .15rem; border-top: 1px solid #eee3f6; }

@@ -34,6 +34,7 @@ import {connectPreviewTransform} from './preview-transform.mjs';
 import {waveDuration} from './project/wave-duration.mjs';
 
 const byId = id => document.getElementById(id);
+const webkitMedia = /AppleWebKit/.test(navigator.userAgent) && !/Chrom(?:e|ium)/.test(navigator.userAgent);
 const screen = byId('screen');
 const context = screen.getContext('2d');
 const presets = {
@@ -264,6 +265,12 @@ async function openVisual(url, isPhoto, signal) {
   video.muted = true;
   video.playsInline = true;
   video.preload = 'auto';
+  if (signal && webkitMedia) {
+    // WebKit needs a rendered element to present a paused frame after a seek.
+    video.className = 'multitrack-decoder';
+    video.setAttribute('aria-hidden','true');
+    document.body.append(video);
+  }
   try {
     await waitFor(video, 'loadeddata', () => { video.src = url; },signal);
     return video;
@@ -272,9 +279,42 @@ async function openVisual(url, isPhoto, signal) {
     throw error;
   }
 }
+function presentedFrame(video,time) {
+  let callback;
+  let timer;
+  let settle;
+  const pending = new Promise(resolve => { settle = resolve; });
+  const release = () => {
+    clearTimeout(timer);
+    if (callback !== undefined) video.cancelVideoFrameCallback?.(callback);
+    settle();
+  };
+  const accept = (_,frame) => {
+    if (Math.abs(frame.mediaTime-time) < .15) release();
+    else callback = video.requestVideoFrameCallback(accept);
+  };
+  if (video.requestVideoFrameCallback) callback = video.requestVideoFrameCallback(accept);
+  return {wait() {
+    // A paused, offscreen WebKit video may not deliver a compositor callback.
+    timer = setTimeout(release,150);
+    return pending;
+  },release};
+}
+
 async function seek(video, time, signal) {
   if (Math.abs(video.currentTime - time) < (signal ? .001 : .01)) return;
-  await waitFor(video, 'seeked', () => { video.currentTime = time; },signal);
+  const frame = signal && webkitMedia ? presentedFrame(video,time) : undefined;
+  if (frame) signal.addEventListener('abort',frame.release,{once:true});
+  try {
+    await waitFor(video, 'seeked', () => { video.currentTime = time; },signal);
+    await frame?.wait();
+    signal?.throwIfAborted();
+  } finally {
+    if (frame) {
+      frame.release();
+      signal.removeEventListener('abort',frame.release);
+    }
+  }
 }
 
 const sampler = document.createElement('canvas');

@@ -10,6 +10,7 @@ export function releaseVisual(element) {
     element.pause();
     element.removeAttribute('src');
     element.load();
+    if (element.classList.contains('multitrack-decoder')) element.remove();
   }
 }
 
