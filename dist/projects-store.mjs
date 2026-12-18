@@ -1,6 +1,7 @@
 import {readSnapshot} from './project/schema.mjs';
 import {timelineDuration} from './project/multitrack.mjs';
 import {packStorageFiles,restoreStorageFiles} from './project/storage-files.mjs';
+import {clearProjectProxies,pruneOrphanedProxies} from './proxy-store.mjs';
 
 let connection;
 let useBufferedFiles = false;
@@ -111,8 +112,10 @@ export function readProject(id) {
   });
 }
 
-export function listProjects() {
-  return transaction('readonly',(_projects,summaries) => requested(summaries.getAll()));
+export async function listProjects() {
+  const entries = await transaction('readonly',(_projects,summaries) => requested(summaries.getAll()));
+  void pruneOrphanedProxies(new Set(entries.filter(entry => !entry.archived).map(entry => entry.id))).catch(() => {});
+  return entries;
 }
 
 function writeRecords(projects,summaries,id,data) {
@@ -156,12 +159,13 @@ export function createAlternateProject(snapshot,title,{prompt,style,ratio},shots
   }));
 }
 
-export function archiveProject(id,archived) {
-  return transaction('readwrite',async (projects,summaries) => {
+export async function archiveProject(id,archived) {
+  await transaction('readwrite',async (projects,summaries) => {
     const project = await requested(projects.get(id));
     if (!project) throw new Error('This project could not be found.');
     writeRecords(projects,summaries,id,{...project,archived,revision:(project.revision ?? 0)+1,updatedAt:Date.now()});
   });
+  if (archived) await clearProjectProxies(id).catch(() => {});
 }
 
 function versionEntry(projectId,label,snapshot) {

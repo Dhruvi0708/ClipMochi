@@ -771,11 +771,8 @@ test('edits rectangle and ellipse masks, preserves feathered PiP pixels, and res
   expect(backup.versions.some(version => version.label === 'Feathered mask')).toBe(true);
 });
 
-test('seeks a reversed speed ramp through preview, masked video export, and a portable backup',async ({page}) => {
-  test.setTimeout(90000);
-  await studioProject(page,'Reverse and ramp');
-  const fixture = await readFile(new URL('../fixtures/red-blue.webm',import.meta.url));
-  const capabilities = await page.evaluate(async data => {
+function fixtureCapabilities(page,fixture) {
+  return page.evaluate(async data => {
     const video = document.createElement('video');
     const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(data),value => value.charCodeAt(0))],{type:'video/webm'}));
     let timer;
@@ -796,6 +793,13 @@ test('seeks a reversed speed ramp through preview, masked video export, and a po
     return {source,capture:typeof HTMLCanvasElement.prototype.captureStream === 'function' &&
       ['video/mp4','video/webm;codecs=vp8','video/webm'].some(type => window.MediaRecorder?.isTypeSupported(type))};
   },fixture.toString('base64'));
+}
+
+test('seeks a reversed speed ramp through preview, masked video export, and a portable backup',async ({page}) => {
+  test.setTimeout(90000);
+  await studioProject(page,'Reverse and ramp');
+  const fixture = await readFile(new URL('../fixtures/red-blue.webm',import.meta.url));
+  const capabilities = await fixtureCapabilities(page,fixture);
   test.skip(!capabilities.source,'This runtime cannot decode the generated VP9 source fixture.');
   await page.getByRole('button',{name:'Open multitrack editor'}).click();
   await page.locator('#media').setInputFiles({
@@ -851,6 +855,112 @@ test('seeks a reversed speed ramp through preview, masked video export, and a po
   await page.getByRole('button',{name:/Red then blue.webm at 0.00 seconds/}).click();
   await page.locator('#scrub').fill('.2');
   await expect.poll(blueCenter).toBe(true);
+});
+
+async function proxyProject(page,title) {
+  await studioProject(page,title);
+  const fixture = await readFile(new URL('../fixtures/red-blue.webm',import.meta.url));
+  const {source} = await fixtureCapabilities(page,fixture);
+  test.skip(!source,'This runtime cannot decode the generated VP9 source fixture.');
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await page.locator('#media').setInputFiles({name:'Proxy source.webm',mimeType:'video/webm',buffer:fixture});
+  await page.getByRole('button',{name:'Add Proxy source.webm to timeline',exact:true}).click();
+  await page.getByText('Preview Performance',{exact:true}).click();
+  await page.getByRole('combobox',{name:'Preview quality',exact:true}).selectOption('performance');
+  return fixture;
+}
+
+test('generates and restores local proxies while preserving originals, edits and backup bytes',async ({page}) => {
+  test.setTimeout(90000);
+  const fixture = await proxyProject(page,'Disposable proxy');
+  await page.getByRole('button',{name:'Generate proxies',exact:true}).click();
+  await expect(page.locator('#proxy-status')).toContainText('1 ready.',{timeout:30000});
+  await expect(page.locator('#proxy-usage')).toContainText('1 cached');
+  const info = await page.evaluate(() => new Promise((resolve,reject) => {
+    const opening = indexedDB.open('clipmochi-preview-cache');
+    opening.onerror = () => reject(opening.error);
+    opening.onsuccess = () => {
+      const db = opening.result;
+      const tx = db.transaction(['entries','frames']);
+      const request = tx.objectStore('entries').getAll();
+      request.onsuccess = () => {
+        const entry = request.result[0];
+        const frames = tx.objectStore('frames').get(entry.key);
+        frames.onsuccess = () => resolve([entry.duration,entry.fps,frames.result.length,entry.width,entry.height]);
+      };
+      tx.oncomplete = () => db.close();
+    };
+  }));
+  expect(info).toEqual([2,15,30,96,54]);
+
+  await page.getByRole('button',{name:/Proxy source.webm at 0.00 seconds/}).click();
+  await page.getByText('Playback and speed',{exact:true}).click();
+  await page.getByRole('checkbox',{name:'Reverse video',exact:true}).check();
+  await page.getByRole('combobox',{name:'Speed ramp preset',exact:true}).selectOption('slow-fast-slow');
+  await page.getByText('Mask',{exact:true}).click();
+  await page.getByRole('combobox',{name:'Mask shape',exact:true}).selectOption('ellipse');
+  await page.locator('#scrub').fill('.25');
+  const points = [[.05,.5],[.5,.5]];
+  await expect.poll(async () => {
+    const [edge,center] = await previewPixels(page,points);
+    return center[2]-center[0] > 50 && edge[2] < 60;
+  }).toBe(true);
+  const preview = (await previewPixels(page,points)).flat();
+  const png = await downloadFrom(page,'Download frame as PNG');
+  const original = (await outputPixels(page,png.bytes,points)).flat();
+  original.forEach((value,index) => expect(Math.abs(value-preview[index])).toBeLessThanOrEqual(24));
+  const backup = await readBackup(new Blob([(await downloadBackup(page)).bytes]));
+  expect(backup.project.timeline.tracks[0].clips[0]).toMatchObject({reverse:true,mask:{shape:'ellipse'}});
+  expect(Buffer.from(await backup.project.media[0].file.arrayBuffer())).toEqual(fixture);
+  expect(Object.keys(backup.project.media[0]).some(key => /proxy|frames/.test(key))).toBe(false);
+  await page.reload();
+  await page.getByText('Preview Performance',{exact:true}).click();
+  await expect(page.locator('#proxy-usage')).toContainText('1 cached');
+  await expect(page.getByRole('combobox',{name:'Preview quality',exact:true})).toHaveValue('performance');
+  await page.getByRole('button',{name:'Clear proxy cache',exact:true}).click();
+  await expect(page.locator('#proxy-usage')).toContainText('0 cached');
+  await page.locator('#scrub').fill('.25');
+  await expect.poll(async () => {
+    const [[red,,blue]] = await previewPixels(page,[[.5,.5]]);
+    return blue-red > 50;
+  }).toBe(true);
+});
+
+test('cancels a stalled proxy encoder and reports cache quota errors without blocking editing',async ({page}) => {
+  test.setTimeout(90000);
+  await proxyProject(page,'Proxy recovery');
+  await page.evaluate(() => {
+    window.nativeProxyEncoding = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function(...args) {
+      if (args[1] === 'image/jpeg') {
+        window.reachedProxyEncoding = true;
+        return;
+      }
+      return window.nativeProxyEncoding.apply(this,args);
+    };
+  });
+  const generate = page.getByRole('button',{name:'Generate proxies',exact:true});
+  await generate.click();
+  await expect.poll(() => page.evaluate(() => window.reachedProxyEncoding)).toBe(true);
+  await page.getByRole('button',{name:'Cancel generation',exact:true}).click();
+  await expect(page.locator('#proxy-status')).toContainText('Generation stopped.');
+  await expect(page.locator('#proxy-usage')).toContainText('0 cached');
+  await page.evaluate(() => {
+    HTMLCanvasElement.prototype.toBlob = window.nativeProxyEncoding;
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(...args) {
+      if (this.transaction.db.name === 'clipmochi-preview-cache') throw new DOMException('Simulated quota','QuotaExceededError');
+      return put.apply(this,args);
+    };
+  });
+  await generate.click();
+  await expect(page.locator('#proxy-status')).toContainText('Browser storage is full.',{timeout:30000});
+  await expect(generate).toBeEnabled();
+  await page.locator('#scrub').fill('1.5');
+  await expect.poll(async () => {
+    const [[red,,blue]] = await previewPixels(page,[[.5,.5]]);
+    return blue-red > 50;
+  }).toBe(true);
 });
 
 test('persists and backs up a 32 MiB original',async ({page,browserName},info) => {

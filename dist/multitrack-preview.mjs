@@ -4,6 +4,7 @@ import {drawShotImage} from './shot-appearance.mjs';
 import {drawTitle,drawSubtitles} from './editor-text.mjs';
 import {subtitlesAt} from './subtitles.mjs';
 import {createMaskRenderer} from './canvas-mask.mjs';
+import {createFrameCache,decodeProxyFrame,previewResolution,proxyDimensions,proxyFrameIndex} from './preview-proxy.mjs';
 
 export function releaseVisual(element) {
   if (element instanceof HTMLMediaElement) {
@@ -14,18 +15,55 @@ export function releaseVisual(element) {
   }
 }
 
-export function createMultitrackComposition({timeline,media,preset,captions,subtitleStyle,openVisual,seek}) {
+export function createMultitrackComposition({timeline,media,preset,captions,subtitleStyle,openVisual,seek,preview}) {
   const opened = new Map();
   const assets = new Map(media.map(asset => [asset.id,asset]));
   const layers = compositionLayers(timeline);
   const duration = timelineDuration(timeline);
   const lifetime = new AbortController();
   const masks = createMaskRenderer();
+  const cache = preview ? createFrameCache() : undefined;
+  const failedProxies = new Set();
+  let prefetch;
 
-  async function resolveVisual(sample,signal) {
+  async function proxyPicture(asset,proxy,index,signal) {
+    const stamp = proxy.key ?? proxy.height;
+    const key = JSON.stringify([asset.id,stamp,index]);
+    const hit = cache.get(key);
+    if (hit) return hit;
+    const picture = await decodeProxyFrame(proxy.frames[index],signal);
+    const concurrent = cache.get(key);
+    if (concurrent) {
+      if (picture.close) picture.close();
+      else picture.width = picture.height = 0;
+      return concurrent;
+    }
+    return cache.put(key,picture);
+  }
+
+  async function resolveVisual(sample,signal,layerCount) {
     const {clip,sourceTime} = sample;
     if (!clip.mediaId) return sample;
     const asset = assets.get(clip.mediaId);
+    const resolution = preview ? previewResolution(preview.quality,asset,clip,layerCount) : 0;
+    if (resolution && !failedProxies.has(asset.id)) {
+      try {
+        const proxy = await preview.lookup(asset,resolution);
+        signal.throwIfAborted();
+        if (proxy) {
+          const index = proxyFrameIndex(proxy,sourceTime);
+          const element = await proxyPicture(asset,proxy,index,signal);
+          return {...sample,element,warm:{asset,proxy,index:index+(clip.reverse ? -1 : 1)}};
+        }
+      } catch (error) {
+        signal.throwIfAborted();
+        failedProxies.add(asset.id);
+        preview.error?.(error);
+      }
+    }
+    const key = JSON.stringify(['source',asset.id,asset.file?.size,asset.file?.lastModified,resolution,sourceTime]);
+    const hit = resolution && cache.get(key);
+    if (hit) return {...sample,element:hit};
     let element = opened.get(clip.id);
     if (!element) {
       element = await openVisual(asset.url,asset.isPhoto,signal);
@@ -36,18 +74,30 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
       opened.set(clip.id,element);
     }
     if (!asset.isPhoto) await seek(element,Math.min(Math.max(0,asset.duration-.001),sourceTime),signal);
+    signal.throwIfAborted();
+    if (resolution) {
+      const concurrent = cache.get(key);
+      if (concurrent) return {...sample,element:concurrent};
+      const frame = document.createElement('canvas');
+      [frame.width,frame.height] = proxyDimensions(element.videoWidth,element.videoHeight,resolution);
+      frame.getContext('2d').drawImage(element,0,0,frame.width,frame.height);
+      element = cache.put(key,frame);
+    }
     return {...sample,element};
   }
 
   return {
     clear() {
       lifetime.abort();
+      prefetch?.abort();
+      cache?.clear();
       for (const element of opened.values()) releaseVisual(element);
       opened.clear();
       masks.clear();
     },
     validate() { enforceOverlap(layers.visual.filter(clip => clip.mediaId),'visual'); },
     async paint(target,time,signal = lifetime.signal,shouldPaint = () => true,draft) {
+      prefetch?.abort();
       const cancelled = signal === lifetime.signal ? signal : AbortSignal.any([lifetime.signal,signal]);
       cancelled.throwIfAborted();
       const {visual} = compositionAt(timeline,time,layers,duration);
@@ -58,7 +108,7 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
         releaseVisual(element);
         opened.delete(id);
       }
-      const resolved = await Promise.allSettled(visual.map(sample => resolveVisual(sample,cancelled)));
+      const resolved = await Promise.allSettled(visual.map(sample => resolveVisual(sample,cancelled,visual.length)));
       cancelled.throwIfAborted();
       const failure = resolved.find(result => result.status === 'rejected');
       if (failure) throw failure.reason;
@@ -93,6 +143,14 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
         } finally { target.restore(); }
       }
       drawSubtitles(target,subtitle,subtitleStyle);
+      const next = resolved.find(result => result.value.warm)?.value.warm;
+      if (next?.proxy.frames[next.index]) {
+        prefetch = new AbortController();
+        const pending = prefetch.signal;
+        setTimeout(() => {
+          if (!pending.aborted) void proxyPicture(next.asset,next.proxy,next.index,pending).catch(() => {});
+        },60);
+      }
       return visual.length > 0 || Boolean(subtitle);
     }
   };

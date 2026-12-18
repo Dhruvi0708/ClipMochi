@@ -171,6 +171,22 @@
   <button class="button secondary" id="multitrack-toggle" type="button" aria-expanded="false" aria-controls="multitrack-workspace">Open multitrack editor</button>
   <section id="multitrack-workspace" aria-label="Multitrack timeline" hidden>
     <p class="hint">The multitrack cut starts from your sequential cut. Each keeps its own edits and shares the source library and subtitles.</p>
+    <details class="storyboard-panel">
+      <summary>Preview Performance</summary>
+      <div class="multitrack-tools">
+        <label>Preview quality <select id="preview-quality">
+          <option value="auto">Auto</option><option value="original">Original</option>
+          <option value="balanced">Balanced · 540p</option><option value="performance">Performance · 360p</option>
+        </select></label>
+        <button class="button secondary small" type="button" id="generate-proxies">Generate proxies</button>
+        <button class="button secondary small" type="button" id="cancel-proxies" hidden>Cancel generation</button>
+        <button class="button secondary small" type="button" id="clear-proxies">Clear proxy cache</button>
+      </div>
+      <p class="hint">Proxies are local editing copies for videos up to 60 seconds. Exports use original media.</p>
+      <progress id="proxy-progress" aria-label="Proxy generation progress" max="1" value="0" hidden></progress>
+      <p id="proxy-usage" class="hint"></p>
+      <p id="proxy-status" class="hint" role="status"></p>
+    </details>
     <div class="multitrack-tools">
       <label for="track-type">Track type</label><select id="track-type"></select>
       <button class="button secondary" type="button" id="track-add">Add track</button>

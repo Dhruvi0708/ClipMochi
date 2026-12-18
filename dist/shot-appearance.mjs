@@ -70,8 +70,8 @@ export function shotGeometry(width,height,sourceWidth,sourceHeight,shot,offset) 
 export function drawShotImage(context,visual,shot,preset,opacity,offset = 0,background = true) {
   const {width,height} = context.canvas;
   const {flip,effect} = shot;
-  const {w,h,x,y,rotation} = shotGeometry(width,height,visual.videoWidth || visual.naturalWidth,
-    visual.videoHeight || visual.naturalHeight,shot,offset);
+  const {w,h,x,y,rotation} = shotGeometry(width,height,visual.videoWidth || visual.naturalWidth || visual.width,
+    visual.videoHeight || visual.naturalHeight || visual.height,shot,offset);
   if (background) {
     context.fillStyle = '#181423';
     context.fillRect(0,0,width,height);

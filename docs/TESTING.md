@@ -51,3 +51,18 @@ The initial Linux run timed out waiting for the Firefox export download. The pin
 Phase F uses a generated, silent VP9 fixture with red and blue frames to check native seeks and video export without private media. The browser test probes actual decoding because a reported codec capability can differ from runtime decoding. Mask tests compare preview and PNG pixels, check the feathered edge and verify a named version. Retiming tests check source-bound validation, curve integration, keyframe continuity through reverse trims and splits, and portable backup restoration.
 
 The complete Phase F Windows run passed 40 unit tests and the production build with `npm run check`. Playwright passed 47 cases with `npm run test:e2e -- --workers=3 --timeout=90000`. Windows WebKit skipped two native video recording cases, one offline WAV case and the native VP9 fixture case. Chromium and Firefox verified the reversed clip's masked video export and restored the original media and edit data from a portable backup.
+
+## Phase G preview benchmark
+
+Measured on Windows build 26300 with an Intel Core i5-11400H, 12 logical processors and 15.7 GiB of RAM. The browser was headless Playwright Chromium 159.0.8154.6. The silent generated fixture is a four-second, 1280 × 720 VP9 WebM at 24 fps with a 48-frame keyframe interval. Its source size is 16,963,190 bytes. The two-layer case used the same fixture under two asset IDs. The generated 360p proxy sampled at 15 fps, took 10.44 seconds to build and occupied 2,405,855 bytes.
+
+The harness timed sequential awaited calls into the same multitrack renderer on a 960 × 540 Canvas. Each scenario repeated its timestamp list four times from an empty decoded cache. Baseline used the original renderer at `05ce0c5`. The proxy run used a completed proxy and included frame decoding and cache hits. Timings measure renderer calls, not browser display or end-to-end playback FPS. A call over 33.3 ms exceeds one nominal 30 fps interval.
+
+| Scenario | Samples | Median before → after | P95 before → after | Calls over 33.3 ms before → after | Original seeks before → after |
+|---|---:|---:|---:|---:|---:|
+| Nonlocal scrubs | 24 | 141.7 → 0.1 ms | 369.2 → 12.3 ms | 24 → 1 | 24 → 0 |
+| Reverse | 32 | 266.6 → 0.1 ms | 402.9 → 3.7 ms | 32 → 0 | 32 → 0 |
+| Speed ramp | 32 | 91.9 → <0.1 ms | 147.6 → 6.2 ms | 31 → 1 | 31 → 0 |
+| Two overlapping layers | 32 | 193.2 → 0.1 ms | 333.9 → 6.0 ms | 31 → 1 | 62 → 0 |
+
+The benchmark reflects repeat access to this fixture and its cached previews. Other codecs, longer timelines, cold storage loads and physical display latency need separate measurements. Browser tests verify real local proxy generation and persistence with generated video, reverse and ramp timing, mask preview and original PNG consistency, cancellation, storage quota fallback, and portable backups. Unit tests verify quality selection, sample timing, orientation, cache identity and eviction.

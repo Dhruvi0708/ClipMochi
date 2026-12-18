@@ -27,6 +27,7 @@ import {createTextRecovery} from './project/text-recovery.mjs';
 import {editTimeline,migrateTimeline,timelineDuration,validateTimeline} from './project/multitrack.mjs';
 import {connectMultitrack} from './multitrack-ui.mjs';
 import {createMultitrackComposition,releaseVisual} from './multitrack-preview.mjs';
+import {connectPreviewPerformance} from './preview-performance.mjs';
 import {audibleClips,prepareMultitrackAudio,renderMultitrackWav} from './multitrack-audio.mjs';
 import {playComposition,recordComposition} from './multitrack-video.mjs';
 import {exportStage} from './export-deadline.mjs';
@@ -228,6 +229,8 @@ function controls() {
 }
 function setBusy(value) {
   busy = value;
+  if (value) stillRequest?.abort();
+  previewPerformance.busy(value);
   controls();
   screen.setAttribute('aria-busy', String(value));
 }
@@ -302,7 +305,7 @@ function presentedFrame(video,time) {
 }
 
 async function seek(video, time, signal) {
-  if (Math.abs(video.currentTime - time) < (signal ? .001 : .01)) return;
+  if (!video.seeking && Math.abs(video.currentTime - time) < (signal ? .001 : .01)) return;
   const frame = signal && webkitMedia ? presentedFrame(video,time) : undefined;
   if (frame) signal.addEventListener('abort',frame.release,{once:true});
   try {
@@ -733,6 +736,7 @@ function renderLibrary() {
   byId('media-filter-status').hidden = Boolean(!media.length || library.children.length);
 }
 function render() {
+  previewPerformance.sync(media);
   mediaDetails.updateFolders(media);
   renderLibrary();
   const timeline = byId('timeline');
@@ -1230,21 +1234,27 @@ let previewVisual;
 let previewAsset;
 let multitrackPreview;
 let multitrackPreviewInputs;
+let stillRequest;
+const previewPerformance = connectPreviewPerformance({projectId,openVisual,seek,releaseVisual,changed() {
+  clearMultitrackPreview();
+  requestFrame();
+}});
+addEventListener('pagehide',clearMultitrackPreview);
 function clearMultitrackPreview() {
   multitrackPreview?.clear();
   multitrackPreview = undefined;
 }
 
-function newComposition() {
+function newComposition(usePreview = false) {
   return createMultitrackComposition({openVisual,seek,timeline,media,preset:presets[byId('style').value],
-    captions:showSubtitles ? captions : [],subtitleStyle});
+    captions:showSubtitles ? captions : [],subtitleStyle,preview:usePreview ? previewPerformance.input() : undefined});
 }
 
 function currentComposition() {
   const inputs = [timeline,media,byId('style').value,showSubtitles,captions,subtitleStyle];
   if (!multitrackPreview || inputs.some((input,index) => input !== multitrackPreviewInputs[index])) {
     clearMultitrackPreview();
-    multitrackPreview = newComposition();
+    multitrackPreview = newComposition(true);
     multitrackPreviewInputs = inputs;
   }
   return multitrackPreview;
@@ -1260,6 +1270,7 @@ function releasePreview() {
 }
 function requestFrame() {
   previewRequest++;
+  stillRequest?.abort();
   if (!scrubbing && !busy && (timeline?.enabled || shots.length)) void drawStill();
 }
 async function drawStill() {
@@ -1271,17 +1282,18 @@ async function drawStill() {
       const time = playhead;
       if (timeline?.enabled) {
         const [width,height] = previewFrames[byId('ratio').value];
+        stillRequest = new AbortController();
         try {
           if (screen.width !== width || screen.height !== height) {
             screen.width = width;
             screen.height = height;
           }
           const current = () => revision === previewRequest && !busy;
-          const shown = await currentComposition().paint(context,time,undefined,current,transformDraft);
+          const shown = await currentComposition().paint(context,time,stillRequest.signal,current,transformDraft);
           if (current()) byId('empty').hidden = shown;
         } catch (error) {
           if (revision === previewRequest && error.name !== 'AbortError') status(error.message || 'Could not preview that frame.');
-        }
+        } finally { stillRequest = undefined; }
         continue;
       }
       const selection = shotAt(time);
@@ -1368,7 +1380,7 @@ async function playMultitrack(record) {
   if (busy || !duration) return;
   const controller = new AbortController();
   const {signal} = controller;
-  const renderer = newComposition();
+  const renderer = newComposition(!record);
   const cancelWhenHidden = () => {
     if (document.hidden) controller.abort(new DOMException('Keep the Studio visible while rendering.','AbortError'));
   };

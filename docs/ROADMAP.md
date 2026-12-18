@@ -30,11 +30,12 @@ Deployment cutover is a separate approval. The current static Site still uses it
 - [x] Phase D shares the multitrack composition planner across preview and PNG, adds real-time MP4/WebM export with capability detection and retry, and adds WAV rendering through the shared audio mix.
 - [x] Phase E adds picture-in-picture transforms, selection handles, layout presets and alignment guides, plus schema 3 keyframes for position, scale, rotation, opacity and volume.
 - [x] Phase F adds rectangle and ellipse masks with feathering, reverse video and speed ramps. It bounds browser export startup and recorder waits and verifies Linux Firefox against a virtual audio output in CI.
-- [ ] Next priorities are proxy previews for seek-heavy edits, advanced transitions and grading. Stabilization, subject-aware reframing and timestamp-driven encoding remain later work.
+- [x] Phase G adds browser-local frame proxies, preview quality modes, a bounded decoded-frame cache and measured scrubbing and retiming benchmarks.
+- [ ] Phase H adds clip transitions with shared preview and export timing, transition duration controls and source-handle validation. Grading, stabilization, subject-aware reframing and timestamp-driven encoding remain later work.
 
 ## Remaining milestones in implementation order
 
-1. **Professional editing engine** — Add proxy media for responsive seeking, then expand transitions, grading, and deterministic export.
+1. **Professional editing engine** — Add shared preview and export transitions, then advance grading and deterministic export.
 2. **Intelligent footage understanding** — Isolate sampling and quality analysis. Add blur and shake analysis, perceptual near-duplicates and actionable review.
 3. **Milo AI Director** — Add guided creation, validated edit proposals, previews, confirmation, and undo.
 4. **Creative intelligence** — Extend the Emotion Curve and alternate cuts. Add timestamp-based Memory Reconstruction, reference-style analysis, Smart B-roll and opt-in preferences.
