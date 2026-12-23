@@ -46,6 +46,8 @@ Auto weighs frame dimensions, duration, device concurrency, active layers and re
 
 `clipmochi-preview-cache` is a separate IndexedDB database with independent metadata and frame stores. Keys include format revision, project and asset IDs, source file attributes, dimensions, duration and quality. They bind a cache entry to the original project without adding fields to its media schema. Each generated proxy is capped at 32 MiB and the persistent cache at 128 MiB, with oldest entries evicted first. Clear and regenerate act on one project. Archiving purges its proxies, and opening the project library prunes entries for missing projects. The library currently exposes Archive as its removal action. Duplicate projects, named versions and portable backups retain their original media. Proxies sit outside project and archive payloads.
 
+The frame store packs JPEG bytes into one ArrayBuffer with byte offsets for each sample. IndexedDB writes the payload and metadata in the same transaction. Studio slices the packed data back into JPEG blobs for preview. The cache database upgrade clears the previous disposable Blob-array format. Cache operations have a deadline, and generation can cancel a pending save.
+
 ## Engineering risks and boundaries
 
 - Export uses the original browser decoder on the main thread. Large clips, many simultaneous decoders, and high-resolution canvases can exhaust memory. Silent WebM recordings request video-only codecs, which avoids a Firefox recorder stall with a declared but absent audio track.

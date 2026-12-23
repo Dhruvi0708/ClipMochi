@@ -66,3 +66,5 @@ The harness timed sequential awaited calls into the same multitrack renderer on 
 | Two overlapping layers | 32 | 193.2 → 0.1 ms | 333.9 → 6.0 ms | 31 → 1 | 62 → 0 |
 
 The benchmark reflects repeat access to this fixture and its cached previews. Other codecs, longer timelines, cold storage loads and physical display latency need separate measurements. Browser tests verify real local proxy generation and persistence with generated video, reverse and ramp timing, mask preview and original PNG consistency, cancellation, storage quota fallback, and portable backups. Unit tests verify quality selection, sample timing, orientation, cache identity and eviction.
+
+The initial Linux WebKit trace reached 100% generation and timed out before the IndexedDB save completed. The regression test checks that the store contains packed JPEG data with valid frame offsets, then verifies that Studio decodes a restored proxy frame after reloading. The test keeps its original generation deadline. [Initial WebKit failure](https://github.com/Dhruvi0708/ClipMochi/actions/runs/50236586273)

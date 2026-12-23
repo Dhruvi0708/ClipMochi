@@ -48,7 +48,7 @@ export async function generateFrameProxy(asset,resolution,{openVisual,seek,relea
       const blob = await exportStage(() => new Promise(resolve => canvas.toBlob(resolve,'image/jpeg',.76)),
         signal,5000,'The browser did not finish encoding a proxy frame.');
       signal.throwIfAborted();
-      if (!blob?.size) throw new Error('This browser could not encode a proxy frame.');
+      if (!blob?.size || blob.type !== 'image/jpeg') throw new Error('This browser could not encode a JPEG proxy frame.');
       bytes += blob.size;
       if (bytes > proxyLimits.assetBytes) throw new Error('This proxy exceeds the 32 MiB per-video limit.');
       frames.push(blob);

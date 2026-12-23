@@ -106,7 +106,8 @@ export function connectPreviewPerformance({projectId,openVisual,seek,releaseVisu
             onProgress: (done,total) => { progress.value = (index+done/total)/eligible.length; }});
           signal.throwIfAborted();
           if (!assets.some(current => proxyKey(projectId,current,height) === key)) continue;
-          await saveProxy({...entry,key,projectId},frames);
+          status.textContent = 'Saving proxy for '+asset.file.name;
+          await saveProxy({...entry,key,projectId},frames,signal);
           payloads.delete(key);
           saved++;
         } catch (error) {
