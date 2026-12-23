@@ -907,7 +907,12 @@ test('generates and restores local proxies while preserving originals, edits and
   await page.getByRole('combobox',{name:'Speed ramp preset',exact:true}).selectOption('slow-fast-slow');
   await page.getByText('Mask',{exact:true}).click();
   await page.getByRole('combobox',{name:'Mask shape',exact:true}).selectOption('ellipse');
-  await page.locator('#scrub').fill('.25');
+  const scrub = page.locator('#scrub');
+  const centerColor = async () => {
+    const [[red,,blue]] = await previewPixels(page,[[.5,.5]]);
+    return blue-red;
+  };
+  await scrub.fill('.25');
   const points = [[.05,.5],[.5,.5]];
   await expect.poll(async () => {
     const [edge,center] = await previewPixels(page,points);
@@ -921,6 +926,7 @@ test('generates and restores local proxies while preserving originals, edits and
   expect(backup.project.timeline.tracks[0].clips[0]).toMatchObject({reverse:true,mask:{shape:'ellipse'}});
   expect(Buffer.from(await backup.project.media[0].file.arrayBuffer())).toEqual(fixture);
   expect(Object.keys(backup.project.media[0]).some(key => /proxy|frames/.test(key))).toBe(false);
+  await expect(page.locator('#save-status')).toHaveText('Saved on this device.');
   await page.addInitScript(() => {
     const native = globalThis.createImageBitmap;
     const nativeDecode = HTMLImageElement.prototype.decode;
@@ -937,15 +943,16 @@ test('generates and restores local proxies while preserving originals, edits and
   await page.getByText('Preview Performance',{exact:true}).click();
   await expect(page.locator('#proxy-usage')).toContainText('1 cached');
   await expect(page.getByRole('combobox',{name:'Preview quality',exact:true})).toHaveValue('performance');
-  await page.locator('#scrub').fill('.25');
+  await scrub.fill('.25');
   await expect.poll(() => page.evaluate(() => window.decodedProxy === true)).toBe(true);
+  await expect.poll(centerColor).toBeGreaterThan(50);
   await page.getByRole('button',{name:'Clear proxy cache',exact:true}).click();
+  await expect(page.locator('#proxy-status')).toHaveText('Preview caches cleared.');
   await expect(page.locator('#proxy-usage')).toContainText('0 cached');
-  await page.locator('#scrub').fill('.25');
-  await expect.poll(async () => {
-    const [[red,,blue]] = await previewPixels(page,[[.5,.5]]);
-    return blue-red > 50;
-  }).toBe(true);
+  await scrub.fill('1.7');
+  await expect.poll(centerColor).toBeLessThan(-50);
+  await scrub.fill('.25');
+  await expect.poll(centerColor).toBeGreaterThan(50);
 });
 
 test('cancels a stalled proxy encoder and reports cache quota errors without blocking editing',async ({page}) => {
