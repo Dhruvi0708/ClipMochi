@@ -1,6 +1,7 @@
 import {assetKind,timelineDuration,trackAccepts,trackLabels,visualTrack} from './project/multitrack.mjs';
 import {mediaName} from './media-library.mjs';
 import {clipInspector,keyframeMarkers} from './clip-inspector.mjs';
+import {transitionKinds,transitionEasings,transitionDirections,transitionPairs} from './project/clip-transition.mjs';
 
 function element(tag,text,className) {
   const node = document.createElement(tag);
@@ -140,6 +141,45 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
       action('Split clip','Split selected clip at playhead',() => edit({type:'split',...selected,time:state().playhead}),!enable),
       action('Remove clip','Remove selected clip',() => edit({type:'delete-clip',...selected}),!enable)
     ];
+  }
+
+  function transitionControls(track,clip,busy) {
+    const section = element('details',undefined,'shot-appearance');
+    section.append(element('summary','Clip transition'));
+    const pair = transitionPairs(track).get(clip.id);
+    if (!pair) {
+      section.append(element('p','Overlap this clip with the end of the preceding clip on this track. Leave both clips visible across the transition.','hint'));
+      return section;
+    }
+    const settings = clip.transition;
+    section.open = Boolean(settings);
+    const fields = element('div',undefined,'appearance-fields');
+    const select = (choices,value) => {
+      const input = element('select');
+      for (const [key,label] of Object.entries(choices)) input.add(new Option(label,key));
+      input.value = value;
+      return input;
+    };
+    const kind = select(transitionKinds,settings?.kind ?? 'dissolve');
+    const easing = select(transitionEasings,settings?.easing ?? 'linear');
+    const direction = select(transitionDirections,settings?.direction ?? 'left');
+    const duration = fieldNumber(settings?.duration ?? Math.min(.4,Math.floor((pair.available+.000001)*100)/100),.05);
+    duration.max = pair.available;
+    const audio = element('input');
+    audio.type = 'checkbox';
+    audio.checked = settings?.audio ?? false;
+    const disabled = busy || track.locked;
+    for (const input of [kind,easing,direction,duration,audio]) input.disabled = disabled;
+    const operation = {type:'clip-transition',trackId:track.id,clipId:clip.id};
+    fields.append(namedField('Transition type',kind),namedField('Transition duration (s)',duration),
+      namedField('Transition easing',easing),namedField('Transition direction',direction),namedField('Crossfade source audio',audio),
+      action('Apply transition','Apply clip transition',() => edit({...operation,values:{
+        kind:kind.value,easing:easing.value,direction:direction.value,duration:duration.valueAsNumber,
+        audio:audio.checked,from:pair.outgoing.id
+      }}),disabled));
+    if (settings) fields.append(action('Remove transition','Remove clip transition',() => edit(operation),disabled));
+    section.append(element('p','Uses the existing overlap. Direction applies to slides, pushes and wipes.','hint'),fields);
+    return section;
   }
 
   function setPosition(playhead) {
@@ -291,6 +331,7 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
         edit,seek,busy,preferences:inspectorPreferences.get(selectedClip.id),refreshPreview:onSelection});
       updateProperties = properties.update;
       inspector.append(...clipControls(selectedTrack,selectedClip,timeline,busy),properties.panel);
+      if (visualTrack(selectedClip.kind)) inspector.append(transitionControls(selectedTrack,selectedClip,busy));
     }
     if (focused) (root.querySelector('[data-focus-key="' + CSS.escape(focused) + '"]:enabled') ??
       byId('track-add')).focus({preventScroll:true});

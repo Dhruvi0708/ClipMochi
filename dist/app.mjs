@@ -25,6 +25,7 @@ import {prepareBackup} from './project/backup.mjs';
 import {storageMessage} from './project/schema.mjs';
 import {createTextRecovery} from './project/text-recovery.mjs';
 import {editTimeline,migrateTimeline,timelineDuration,validateTimeline} from './project/multitrack.mjs';
+import {reconcileTransitions} from './project/clip-transition.mjs';
 import {connectMultitrack} from './multitrack-ui.mjs';
 import {createMultitrackComposition,releaseVisual} from './multitrack-preview.mjs';
 import {connectPreviewPerformance} from './preview-performance.mjs';
@@ -503,7 +504,9 @@ function removeTimelineSource(match) {
     status('Unlock the tracks that use this source before removing it.');
     return false;
   }
-  timeline = {...timeline,tracks:timeline.tracks.map(track => ({...track,clips:track.clips.filter(clip => !match(clip))}))};
+  timeline = reconcileTransitions({...timeline,tracks:timeline.tracks.map(track => ({
+    ...track,clips:track.clips.filter(clip => !match(clip)).map(clip => clip.transition ? {...clip} : clip)
+  }))});
   return true;
 }
 const mediaDetails = connectMediaDetails((item,label,folder) => {

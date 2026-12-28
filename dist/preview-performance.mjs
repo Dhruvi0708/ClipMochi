@@ -84,7 +84,7 @@ export function connectPreviewPerformance({projectId,openVisual,seek,releaseVisu
     const skipped = videos.filter(asset => asset.duration > proxyLimits.duration).length;
     const eligible = videos.filter(asset => asset.duration <= proxyLimits.duration);
     if (!eligible.length) {
-      status.textContent = 'Frame proxies support videos up to 60 seconds. Longer clips use the preview frame cache.';
+      status.textContent = 'Frame proxies support videos up to five minutes. Longer clips use the preview frame cache.';
       return;
     }
     job = new AbortController();

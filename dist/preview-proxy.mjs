@@ -1,7 +1,16 @@
 import {exportStage} from './export-deadline.mjs';
 
-export const proxyLimits = {assetBytes:32*1024*1024, duration:60, frameBytes:32*1024*1024};
+export const proxyLimits = {assetBytes:32*1024*1024, duration:300, frameBytes:32*1024*1024};
 export const proxyProfiles = {360:15,540:24};
+
+export function proxySampling(duration,resolution) {
+  const nominal = proxyProfiles[resolution];
+  if (!nominal || !Number.isFinite(duration) || duration <= 0 || duration > proxyLimits.duration) {
+    throw new Error('Frame proxies support videos up to five minutes. Longer clips use original media and the preview frame cache.');
+  }
+  const count = Math.min(nominal*60,Math.ceil(duration*nominal));
+  return {count,fps:duration <= 60 ? nominal : count/duration};
+}
 
 export function previewResolution(quality,asset,clip,layerCount,hardware = navigator.hardwareConcurrency) {
   if (quality === 'original' || asset.isPhoto) return 0;
@@ -27,10 +36,8 @@ export function proxyFrameIndex(proxy,time) {
 }
 
 export async function generateFrameProxy(asset,resolution,{openVisual,seek,releaseVisual,signal,onProgress = () => {}}) {
-  const fps = proxyProfiles[resolution];
-  if (asset.isPhoto || !fps || asset.duration <= 0 || asset.duration > proxyLimits.duration) {
-    throw new Error('Frame proxies support videos up to 60 seconds. Longer clips use original media and the preview frame cache.');
-  }
+  if (asset.isPhoto) throw new Error('Frame proxies are available for video sources.');
+  const {fps,count} = proxySampling(asset.duration,resolution);
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
   if (!context || !canvas.toBlob) throw new Error('This browser cannot encode proxy images.');
@@ -38,7 +45,6 @@ export async function generateFrameProxy(asset,resolution,{openVisual,seek,relea
   try {
     video = await openVisual(asset.url,false,signal);
     [canvas.width,canvas.height] = proxyDimensions(video.videoWidth,video.videoHeight,resolution);
-    const count = Math.ceil(asset.duration*fps);
     const frames = [];
     let bytes = 0;
     for (let index = 0; index < count; index++) {

@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from 'vitest';
-import {createFrameCache,previewResolution,proxyDimensions,proxyFrameIndex,proxyKey} from '../../dist/preview-proxy.mjs';
+import {createFrameCache,previewResolution,proxyDimensions,proxyFrameIndex,proxyKey,proxySampling} from '../../dist/preview-proxy.mjs';
 
 describe('preview media',() => {
   const asset = {id:'clip',file:{name:'clip.webm',size:42,type:'video/webm',lastModified:17},
@@ -22,6 +22,14 @@ describe('preview media',() => {
     expect(proxyDimensions(3840,1080,360)).toEqual([720,203]);
     const proxy = {fps:15,frames:Array(30)};
     expect([-.1,0,1/15,1.01,2.1].map(time => proxyFrameIndex(proxy,time))).toEqual([0,0,1,15,29]);
+  });
+
+  it('samples longer videos without increasing the profile frame budget',() => {
+    expect(proxySampling(2,540)).toEqual({count:48,fps:24});
+    expect(proxySampling(300,360)).toEqual({count:900,fps:3});
+    expect(proxySampling(180,540)).toEqual({count:1440,fps:8});
+    expect(proxyFrameIndex({fps:3,frames:Array(900)},299.8)).toBe(899);
+    expect(() => proxySampling(301,360)).toThrow(/five minutes/);
   });
 
   it('invalidates identity when media changes and isolates projects and quality tiers',() => {

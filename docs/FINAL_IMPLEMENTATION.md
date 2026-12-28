@@ -1,0 +1,39 @@
+# ClipMochi Part 1 implementation
+
+Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea`.
+
+## 1 · Professional editing
+
+- [x] Shared multitrack transitions with duration, easing, direction, overlap validation and optional source-audio crossfades.
+- [x] Shared multitrack grade controls, RGB curves, tonal color controls, built-in reusable presets and supported 3D LUT import.
+- [ ] Stabilization, subject-aware reframing, silence suggestions, photo enhancement, background removal and animated collages.
+- [x] Sparse five-minute proxies that retain the existing per-profile frame and byte budgets.
+- [ ] Expanded shortcuts, large-project profiling and deterministic encoding with real-time fallback.
+
+## 2 · Footage understanding
+
+- [ ] Reusable worker pipeline covering quality, scenes, motion, audio, perceptual duplicates, semantic tagging and analysis caching.
+- [ ] AI Video Critic with explanations, preview and reversible edits.
+
+## 3 · Milo
+
+- [ ] Guided creation, editable scene planning, conversational commands and project memory.
+- [ ] Magic, Co-Pilot and Pro workflows, validated operations, preview and confirmation, plus optional provider integration.
+
+## 4 · Creative intelligence
+
+- [ ] Emotion Curve 2.0, timestamp-based Memory Reconstruction, opt-in editing preferences, reference style and Smart B-roll.
+- [ ] Consent-based person grouping, editable titles and sequences, reusable presets, version branching and Social Media Kit.
+
+## 5 · Audio and captions
+
+- [ ] Per-scene narration, waveform editing, loudness and noise tools, licensed audio, speech and optional voice processing.
+- [ ] Translation, verified word timings, karaoke and animated captions, presets and subtitle import.
+
+## 6 · Character experience
+
+- [ ] Character-led onboarding, actual processing reactions, contextual tutorials, sample project and finished-film reveal.
+
+## 7 · Verification
+
+- [ ] Refresh product, privacy and test documentation. Verify browser coverage, backup compatibility, resource use and performance after the final phase.

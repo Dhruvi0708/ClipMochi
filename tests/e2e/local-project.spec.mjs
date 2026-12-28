@@ -207,6 +207,56 @@ test('recovers timeline, subtitle and mix edits after an interrupted write',asyn
   await expect(reopened.locator('#save-status')).toHaveText('Saved on this device.');
 });
 
+test('renders multitrack transitions in preview and PNG and saves undoable settings',async ({page}) => {
+  test.setTimeout(90000);
+  await studioProject(page,'Transition film');
+  await addPhoto(page,'Outgoing.png','#ff0000');
+  await page.getByLabel('Length (s)',{exact:true}).fill('2');
+  await page.getByLabel('Length (s)',{exact:true}).press('Tab');
+  await page.locator('#media').setInputFiles(await photo(page,'Incoming.png','#0000ff'));
+  await expect(page.getByRole('button',{name:'Add Incoming.png to timeline'})).toBeEnabled();
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  const row = page.locator('.multitrack-row').filter({has:page.locator('[data-track-type="video"]')});
+  await row.getByLabel('Source media').selectOption({label:'Incoming.png'});
+  await row.getByLabel('Duration (s)').fill('2');
+  await row.getByRole('button',{name:'Add clip to Main video'}).click();
+  await page.getByRole('button',{name:/Incoming.png at/}).click();
+  await page.locator('#multitrack-inspector').getByLabel('Start (s)',{exact:true}).fill('1');
+  await page.getByRole('button',{name:'Move selected clip',exact:true}).click();
+  await page.getByText('Clip transition',{exact:true}).click();
+  await page.getByLabel('Transition duration (s)').fill('1');
+  await page.getByRole('button',{name:'Apply clip transition'}).click();
+  await page.locator('#scrub').fill('1.5');
+  const center = async () => (await previewPixels(page,[[.5,.5]]))[0];
+  await expect.poll(async () => {
+    const [red,,blue] = await center();
+    return Math.min(red,blue) > 75 && Math.abs(red-blue) < 15;
+  }).toBe(true);
+  const png = await downloadFrom(page,'Download frame as PNG');
+  const [pixel] = await outputPixels(page,png.bytes,[[.5,.5]]);
+  expect(pixel).toEqual(await center());
+  await page.getByLabel('Transition type').selectOption('dip');
+  await page.getByRole('button',{name:'Apply clip transition'}).click();
+  await expect.poll(async () => (await center()).slice(0,3)).toEqual([0,0,0]);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(page.getByLabel('Transition type')).toHaveValue('dissolve');
+  await page.getByRole('button',{name:'Redo',exact:true}).click();
+  await expect(page.getByLabel('Transition type')).toHaveValue('dip');
+  await page.locator('#scrub').fill('2.25');
+  await expect.poll(async () => (await center())[2]).toBeGreaterThan(200);
+  await page.getByText('Color grade',{exact:true}).click();
+  await page.getByLabel('Exposure (EV)',{exact:true}).fill('-1');
+  await page.getByRole('button',{name:'Apply color grade'}).click();
+  await expect.poll(async () => (await center())[2]).toBeLessThan(150);
+  const graded = await downloadFrom(page,'Download frame as PNG');
+  const [gradedPixel] = await outputPixels(page,graded.bytes,[[.5,.5]]);
+  expect(gradedPixel).toEqual(await center());
+  const backup = await readBackup(new Blob([(await downloadBackup(page)).bytes]));
+  expect(backup.project.timeline.tracks[0].clips.find(clip => clip.transition)).toMatchObject({
+    transition:{kind:'dip'},grade:{exposure:-1}
+  });
+});
+
 test('edits overlapping multitrack clips with drag, trim, split and history',async ({page}) => {
   test.setTimeout(90000);
   await studioProject(page,'Layered film');

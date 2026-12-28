@@ -31,7 +31,9 @@ Deployment cutover is a separate approval. The current static Site still uses it
 - [x] Phase E adds picture-in-picture transforms, selection handles, layout presets and alignment guides, plus schema 3 keyframes for position, scale, rotation, opacity and volume.
 - [x] Phase F adds rectangle and ellipse masks with feathering, reverse video and speed ramps. It bounds browser export startup and recorder waits and verifies Linux Firefox against a virtual audio output in CI.
 - [x] Phase G adds browser-local frame proxies, preview quality modes, a bounded decoded-frame cache and measured scrubbing and retiming benchmarks.
-- [ ] Phase H adds clip transitions with shared preview and export timing, transition duration controls and source-handle validation. Grading, stabilization, subject-aware reframing and timestamp-driven encoding remain later work.
+- [x] Phase H adds multitrack transitions with shared preview and export timing, duration, easing, overlap validation and optional source-audio crossfades.
+- [x] Multitrack grading includes primary controls, RGB curves, tonal color controls, built-in presets and bounded 3D LUT import.
+- [ ] Stabilization, subject-aware reframing and timestamp-driven encoding remain open.
 
 ## Remaining milestones in implementation order
 

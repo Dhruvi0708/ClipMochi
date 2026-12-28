@@ -5,6 +5,9 @@ import {drawTitle,drawSubtitles} from './editor-text.mjs';
 import {subtitlesAt} from './subtitles.mjs';
 import {createMaskRenderer} from './canvas-mask.mjs';
 import {createFrameCache,decodeProxyFrame,previewResolution,proxyDimensions,proxyFrameIndex} from './preview-proxy.mjs';
+import {configuredTransitions} from './project/clip-transition.mjs';
+import {createTransitionRenderer} from './multitrack-transitions.mjs';
+import {compileGrade} from './project/color-grade.mjs';
 
 export function releaseVisual(element) {
   if (element instanceof HTMLMediaElement) {
@@ -22,6 +25,10 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
   const duration = timelineDuration(timeline);
   const lifetime = new AbortController();
   const masks = createMaskRenderer();
+  const transitionRenderer = createTransitionRenderer();
+  const transitionByIncoming = new Map(configuredTransitions(timeline).map(pair => [pair.incoming.id,pair]));
+  const grades = new WeakMap();
+  let gradeCanvas;
   const cache = preview ? createFrameCache() : undefined;
   const failedProxies = new Set();
   let prefetch;
@@ -94,13 +101,16 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
       for (const element of opened.values()) releaseVisual(element);
       opened.clear();
       masks.clear();
+      transitionRenderer.clear();
+      if (gradeCanvas) gradeCanvas.width = gradeCanvas.height = 0;
     },
     validate() { enforceOverlap(layers.visual.filter(clip => clip.mediaId),'visual'); },
     async paint(target,time,signal = lifetime.signal,shouldPaint = () => true,draft) {
       prefetch?.abort();
       const cancelled = signal === lifetime.signal ? signal : AbortSignal.any([lifetime.signal,signal]);
       cancelled.throwIfAborted();
-      const {visual} = compositionAt(timeline,time,layers,duration);
+      const {visual:activeSamples} = compositionAt(timeline,time,layers,duration);
+      const visual = activeSamples.filter(({clip}) => time >= (transitionByIncoming.get(clip.id)?.start ?? 0));
       if (visual.filter(({clip}) => clip.mediaId).length > 8) throw new Error('The timeline supports up to eight simultaneous visual sources.');
       const active = new Set(visual.map(({clip}) => clip.id));
       for (const [id,element] of opened) {
@@ -117,7 +127,14 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
       const subtitle = subtitlesAt(captions,time);
       target.fillStyle = '#181423';
       target.fillRect(0,0,width,height);
-      for (const {value:{clip,offset,element}} of resolved) {
+      const samples = new Map(resolved.map(({value}) => [value.clip.id,value]));
+      const transitions = new Map();
+      for (const id of samples.keys()) {
+        const pair = transitionByIncoming.get(id);
+        if (pair && time < pair.end && samples.has(pair.outgoing.id)) transitions.set(id,pair);
+      }
+      const outgoingIds = new Set([...transitions.values()].map(pair => pair.outgoing.id));
+      function paintClip(target,{clip,offset,element}) {
         const shot = {...clip.appearance,length:clip.length};
         const transform = visualTransform(clip,offset);
         const activeDraft = draft?.clipId === clip.id ? draft : undefined;
@@ -134,13 +151,35 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
           target.rect(0,0,width,height);
           target.clip();
           const draw = (surface,alpha) => {
-            if (element) drawShotImage(surface,element,shot,preset,alpha,offset,false);
+            if (element && clip.grade) {
+              gradeCanvas ??= document.createElement('canvas');
+              if (gradeCanvas.width !== width) gradeCanvas.width = width;
+              if (gradeCanvas.height !== height) gradeCanvas.height = height;
+              const gradeSurface = gradeCanvas.getContext('2d',{willReadFrequently:true});
+              gradeSurface.clearRect(0,0,width,height);
+              drawShotImage(gradeSurface,element,shot,preset,1,offset,false);
+              const image = gradeSurface.getImageData(0,0,width,height);
+              if (!grades.has(clip.grade)) grades.set(clip.grade,compileGrade(clip.grade));
+              grades.get(clip.grade)(image.data);
+              gradeSurface.putImageData(image,0,0);
+              surface.save();
+              surface.globalAlpha = alpha;
+              surface.drawImage(gradeCanvas,0,0);
+              surface.restore();
+            } else if (element) drawShotImage(surface,element,shot,preset,alpha,offset,false);
             else shot.caption = clip.text;
             drawTitle(surface,shot,offset,Boolean(subtitle),alpha);
           };
           if (mask) masks.draw(target,mask,opacity/100,draw);
           else draw(target,opacity/100);
         } finally { target.restore(); }
+      }
+      for (const [id,sample] of samples) {
+        if (outgoingIds.has(id)) continue;
+        const pair = transitions.get(id);
+        if (pair) transitionRenderer.draw(target,pair,time,
+          surface => paintClip(surface,samples.get(pair.outgoing.id)),surface => paintClip(surface,sample));
+        else paintClip(target,sample);
       }
       drawSubtitles(target,subtitle,subtitleStyle);
       const next = resolved.find(result => result.value.warm)?.value.warm;

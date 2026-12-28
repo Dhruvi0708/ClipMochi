@@ -15,7 +15,9 @@ This inventory distinguishes working entry points seen in the source from capabi
 - The Milestone 2 branch adds a separate multitrack cut initialized from the existing sequential cut. Editable video, photo, overlay, text, music and narration rows support overlapping clips, drag or numeric positioning, trim, split, row reorder, lock, mute, visibility, timeline zoom and synchronized scrubbing. The shared history, autosave, recovery, named versions and portable backups include multitrack edits.
 - Multitrack playback, PNG and supported MP4/WebM export use the same frame renderer. Preview, video and WAV share audio timings, mute, gains and fades. Visual clips support picture-in-picture dragging, resize handles, rotation, layout presets, alignment guides and opacity. The inspector shows editable position, scale, rotation, opacity and volume keyframes with easing and hold interpolation.
 - Multitrack clips support rectangle and ellipse masks with editing handles, position, size, rotation and feathering. Videos support reverse playback and editable speed ramps from 0.25× to 4×. These edits use the shared preview and export compositor.
-- Preview Performance offers Auto, Original, Balanced and Performance. Studio can generate local 360p and 540p frame proxies for clips up to 60 seconds, reuse decoded frames, and show cache size, generation progress and errors. Exports use the original footage.
+- Preview Performance offers Auto, Original, Balanced and Performance. Studio can generate local 360p and 540p frame proxies for videos up to five minutes, using sparse samples after 60 seconds. It reuses decoded frames and shows cache size, generation progress and errors. Exports use the original footage.
+- Multitrack transitions include cross-dissolve, dip to black, slide, push, zoom, blur, directional wipe and flash. The incoming clip inspector controls duration, easing, direction and optional source-audio crossfade.
+- Multitrack color grading includes primary adjustments, RGB curves, three tonal color controls, built-in presets and local import of standard-domain 3D .cube LUTs up to 17³.
 
 ## Partial implementations
 

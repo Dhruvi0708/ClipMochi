@@ -1,6 +1,7 @@
 import {animatedValue,clipProperties,easings,properties,visibleKeys,visualProperties} from './project/clip-animation.mjs';
 import {defaultMask,maskLimits} from './project/clip-mask.mjs';
 import {activeSpeedPoints,speedPresets} from './project/clip-source-time.mjs';
+import {gradeChannels,gradeControls,gradePresets,gradeWheels,parseGradeLut,validGrade} from './project/color-grade.mjs';
 
 function labeled(text,control) {
   const label = document.createElement('label');
@@ -38,6 +39,87 @@ function group(title,open,change) {
   row.className = 'multitrack-tools';
   details.append(row);
   return {details,row};
+}
+
+function colorControls(clip,id,preferences,disabled,edit) {
+  const {details,row} = group('Color grade',preferences.gradeOpen,value => { preferences.gradeOpen = value; });
+  const saved = clip.grade ?? {};
+  const primary = {};
+  const curves = {};
+  const wheels = {};
+  const message = document.createElement('p');
+  message.className = 'hint';
+  message.setAttribute('role','status');
+  let lut = saved.lut;
+  const apply = values => {
+    if (!validGrade(values)) {
+      message.textContent = 'Check the adjustment ranges and enter increasing RGB curve points from 0 to 1.';
+      return;
+    }
+    preferences.gradeOpen = true;
+    edit({...id,type:'clip-grade',values});
+  };
+  for (const [key,[label,min,max,step = 1]] of Object.entries(gradeControls)) {
+    const input = number(saved[key] ?? 0,min,max);
+    input.step = step;
+    primary[key] = input;
+    row.append(labeled(label,input));
+  }
+  for (const name of gradeChannels) {
+    const input = document.createElement('input');
+    input.placeholder = '0:0, 0.5:0.6, 1:1';
+    input.title = 'Enter input:output pairs from 0 to 1. Leave empty for a straight curve.';
+    input.value = saved.curves?.[name]?.map(point => point.join(':')).join(', ') ?? '';
+    curves[name] = input;
+    row.append(labeled(name[0].toUpperCase()+name.slice(1)+' curve',input));
+  }
+  for (const name of gradeWheels) {
+    const input = document.createElement('input');
+    input.type = 'color';
+    input.value = saved.wheels?.[name] ?? '#808080';
+    wheels[name] = input;
+    row.append(labeled(name[0].toUpperCase()+name.slice(1)+' color',input));
+  }
+  const preset = document.createElement('select');
+  for (const name of Object.keys(gradePresets)) preset.add(new Option(name[0].toUpperCase()+name.slice(1),name));
+  const file = document.createElement('input');
+  file.type = 'file';
+  file.accept = '.cube';
+  const remove = button('Remove LUT',disabled || !lut,() => {
+    lut = undefined;
+    file.value = '';
+    remove.disabled = true;
+    message.textContent = 'LUT removed from draft. Apply the grade to save.';
+  });
+  file.addEventListener('change',async () => {
+    const selected = file.files[0];
+    if (!selected) return;
+    try {
+      if (selected.size > 512*1024) throw new Error('Choose a .cube LUT under 512 KiB.');
+      const source = await selected.text();
+      if (file.files[0] !== selected || !file.isConnected) return;
+      lut = parseGradeLut(source);
+      remove.disabled = false;
+      message.textContent = 'LUT ready. Apply the grade to save.';
+    } catch (error) {
+      message.textContent = error.message;
+      file.value = '';
+    }
+  });
+  for (const input of [...Object.values(primary),...Object.values(curves),...Object.values(wheels),preset,file]) {
+    input.disabled = disabled;
+  }
+  row.append(labeled('Grade preset',preset),button('Apply preset',disabled,() => apply(
+    preset.value === 'neutral' ? undefined : gradePresets[preset.value])),
+    labeled('Import 3D LUT',file),remove,button('Apply color grade',disabled,() => {
+      const points = Object.fromEntries(Object.entries(curves).filter(([,input]) => input.value.trim())
+        .map(([key,input]) => [key,input.value.split(',').map(pair => pair.split(':').map(value =>
+          value.trim() ? Number(value) : NaN))]));
+      apply({...Object.fromEntries(Object.entries(primary).map(([key,input]) => [key,input.valueAsNumber])),
+        curves:points,wheels:Object.fromEntries(Object.entries(wheels).map(([key,input]) => [key,input.value])),
+        ...(lut ? {lut} : {})});
+    }),button('Reset color grade',disabled || !clip.grade,() => apply()),message);
+  return details;
 }
 
 function maskControls(clip,id,preferences,disabled,edit,refreshPreview) {
@@ -223,6 +305,7 @@ export function clipInspector({clip,track,playhead,edit,seek,busy,preferences,re
   panel.append(animation);
   if (clip.kind === 'photo' || clip.kind === 'video') {
     panel.append(maskControls(clip,id,preferences,disabled,edit,refreshPreview));
+    panel.append(colorControls(clip,id,preferences,disabled,edit));
   }
   if (clip.kind === 'video') panel.append(speedControls(clip,id,preferences,disabled,edit));
   return {panel,update() {

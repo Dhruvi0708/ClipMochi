@@ -5,6 +5,7 @@ import {encodeWave} from './audio-export.mjs';
 import {animatedValue} from './project/clip-animation.mjs';
 import {waveInfo} from './project/wave-duration.mjs';
 import {clipSourceTime,sourceDistance} from './project/clip-source-time.mjs';
+import {configuredTransitions,transitionProgress} from './project/clip-transition.mjs';
 
 const maxDecodedBytes = 256*1024*1024;
 const sampleRate = 44100;
@@ -50,6 +51,14 @@ export async function prepareMultitrackAudio(context,{timeline,media,audioAssets
   const clips = audibleClips(timeline,media,levels);
   enforceOverlap(clips,'audio');
   const sources = new Map([...media,...audioAssets].map(item => [item.id,item]));
+  const fades = new Map();
+  for (const pair of configuredTransitions(timeline)) {
+    if (!pair.settings.audio) continue;
+    for (const [clip,incoming] of [[pair.incoming,true],[pair.outgoing,false]]) {
+      if (!fades.has(clip.id)) fades.set(clip.id,[]);
+      fades.get(clip.id).push({pair,incoming});
+    }
+  }
   const buffers = new Map();
   const entries = [];
   let bytes = 0;
@@ -73,7 +82,7 @@ export async function prepareMultitrackAudio(context,{timeline,media,audioAssets
       continue;
     }
     const playLength = Math.min(clip.length,(buffer.duration-clip.sourceStart)/clip.rate);
-    if (playLength > 0) entries.push({clip,buffer,playLength});
+    if (playLength > 0) entries.push({clip,buffer,playLength,fades:fades.get(clip.id) ?? []});
   }
   return {entries,skipped};
 }
@@ -88,7 +97,7 @@ export function scheduleMultitrackAudio(context,destination,entries,levels,ancho
   const narration = levels.duck ? entries.filter(({clip}) => clip.kind === 'narration')
     .map(({clip,playLength}) => ({start:clip.start,playLength})) : [];
   const nodes = [];
-  for (const {clip,buffer,playLength} of entries) {
+  for (const {clip,buffer,playLength,fades = []} of entries) {
     const local = Math.max(0,from-clip.start);
     if (local >= playLength) continue;
     const when = anchor + Math.max(0,clip.start-from);
@@ -98,15 +107,28 @@ export function scheduleMultitrackAudio(context,destination,entries,levels,ancho
     source.playbackRate.value = clip.rate;
     source.connect(gain);
     connectSpeech(context,gain,master,levels.cleanup && clip.kind !== 'music');
-    const valueAt = offset => clipGainAt(clip,offset,levels,narration);
+    const valueAt = offset => fades.reduce((value,{pair,incoming}) => {
+      const progress = transitionProgress(pair,clip.start+offset);
+      return value*(incoming ? progress : 1-progress);
+    },clipGainAt(clip,offset,levels,narration));
     gain.gain.setValueAtTime(valueAt(local),when);
+    const offsets = new Set();
     if (clip.keyframes?.volume?.length > 1 || clip.kind === 'music' && (levels.fade || narration.length)) {
       // Short ramps approximate eased volume curves without scheduling one event per sample.
       const points = Math.ceil((playLength-local)*50);
       for (let i = 1; i <= points; i++) {
-        const offset = (playLength-local)*i/points;
-        gain.gain.linearRampToValueAtTime(valueAt(local+offset),when+offset);
+        offsets.add(local+(playLength-local)*i/points);
       }
+    }
+    for (const {pair} of fades) {
+      const start = Math.max(local,pair.start-clip.start);
+      const end = Math.min(playLength,pair.end-clip.start);
+      const points = Math.ceil((end-start)*50);
+      if (start > local && start < playLength) offsets.add(start);
+      for (let i = 1; i <= points; i++) offsets.add(start+(end-start)*i/points);
+    }
+    for (const offset of [...offsets].sort((a,b) => a-b)) {
+      gain.gain.linearRampToValueAtTime(valueAt(offset),when+offset-local);
     }
     source.start(when,clipSourceTime(clip,local),sourceDistance(clip,playLength)-sourceDistance(clip,local));
     nodes.push(source);

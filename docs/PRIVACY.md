@@ -9,3 +9,7 @@ A `.clipmochi` backup contains original files, edits, captions, and saved versio
 The checked-in Sites manifest identifies the existing project and static directory. It contains no authentication credential. Keep credentials, private files and downloaded backups outside the repository. The GitHub test workflow uses generated sample images.
 
 My Projects can archive a cut for later restoration. Permanent per-project deletion and cloud privacy controls are planned. Clearing the site's browser storage removes its local projects and pending text. Export a backup before clearing the browser data.
+
+## Local color grading
+
+Imported .cube LUTs are parsed on the device. Validated color table values become part of the project and travel with its portable backup and named versions.

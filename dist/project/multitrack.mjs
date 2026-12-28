@@ -1,6 +1,8 @@
 import {editAnimation,validAnimation} from './clip-animation.mjs';
 import {clipSourceTime,hasForwardAudio,setSpeedPoints,sourceDistance,trimSourceTime,validSourceTiming} from './clip-source-time.mjs';
 import {defaultMask,validMask} from './clip-mask.mjs';
+import {reconcileTransitions,transitionPairs,validTransition} from './clip-transition.mjs';
+import {validGrade} from './color-grade.mjs';
 
 export const trackLabels = {
   video:'Video', photo:'Photo', overlay:'Overlay', text:'Text', music:'Music', narration:'Narration'
@@ -66,6 +68,7 @@ export function validateTimeline(timeline,project) {
           ![clip.start,clip.length,clip.sourceStart].every(finite) || clip.start < 0 ||
           clip.length <= 0 || clip.start+clip.length > maxTime || clip.sourceStart < 0 ||
           !rates.includes(clip.rate) || !validSourceTiming(clip) || !validMask(clip) ||
+          (clip.grade !== undefined && (!visualTrack(clip.kind) || !validGrade(clip.grade))) ||
           clip.sourceStart+sourceDistance(clip,clip.length) > maxTime || !validAnimation(clip)) fail();
       ids.add(clip.id);
       if (visualTrack(clip.kind)) {
@@ -83,6 +86,12 @@ export function validateTimeline(timeline,project) {
         if (asset?.kind !== clip.kind || clip.rate !== 1 ||
             (finite(asset.duration) && clip.sourceStart+clip.length > asset.duration+.02)) fail();
       } else if (typeof clip.text !== 'string' || clip.text.length > 500 || clip.rate !== 1) fail();
+    }
+    if (track.clips.some(clip => clip.transition !== undefined)) {
+      const pairs = transitionPairs(track);
+      for (const clip of track.clips) {
+        if (clip.transition !== undefined && !validTransition(pairs.get(clip.id),clip.transition)) fail();
+      }
     }
   }
   return timeline;
@@ -199,11 +208,23 @@ export function editTimeline(timeline,operation,project) {
       clip.reverse = operation.enabled;
     } else if (type === 'clip-speed') {
       setSpeedPoints(clip,operation.points);
+    } else if (type === 'clip-grade' && visualTrack(clip.kind)) {
+      if (operation.values === undefined) delete clip.grade;
+      else clip.grade = structuredClone(operation.values);
+    } else if (type === 'clip-transition') {
+      if (operation.values === undefined) delete clip.transition;
+      else {
+        if (!validTransition(transitionPairs(track).get(clip.id),operation.values)) {
+          throw new Error('Choose a duration supported by the overlap with the preceding clip.');
+        }
+        clip.transition = {...operation.values};
+      }
     } else if (['clip-transform','reset-transform','keyframe-set','keyframe-delete'].includes(type)) {
       editAnimation(clip,operation);
     } else {
       throw new Error('Unsupported timeline edit.');
     }
   }
+  if (['add-clip','delete-clip','move','trim','split'].includes(type)) reconcileTransitions(next);
   return validateTimeline(next,project);
 }

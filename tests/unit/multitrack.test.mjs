@@ -5,6 +5,7 @@ import {createBackup,readBackup} from '../../dist/project/backup.mjs';
 import {createProjectRecovery} from '../../dist/project/project-recovery.mjs';
 import {createEditorHistory} from '../../dist/project/editor-history.mjs';
 import {waveDuration} from '../../dist/project/wave-duration.mjs';
+import {configuredTransitions,transitionProgress} from '../../dist/project/clip-transition.mjs';
 
 function legacy() {
   return {
@@ -19,6 +20,25 @@ function edit(project,operation) {
 }
 
 describe('multitrack project',() => {
+  it('uses real overlap for transitions and invalidates them when the handle moves',() => {
+    const project = readSnapshot(legacy());
+    const [track] = project.timeline.tracks;
+    const [outgoing,incoming] = track.clips;
+    const selection = {trackId:track.id,clipId:incoming.id};
+    const operation = {...selection,type:'clip-transition',values:{
+      from:outgoing.id,kind:'dissolve',duration:.5,easing:'smooth',direction:'left',audio:true
+    }};
+    expect(() => edit(project,operation)).toThrow(/overlap/);
+    project.timeline = edit(project,{...selection,type:'move',target:track.id,start:1.25});
+    expect(() => edit(project,{...operation,values:{...operation.values,duration:1}})).toThrow(/overlap/);
+    project.timeline = edit(project,operation);
+    const [pair] = configuredTransitions(project.timeline);
+    expect([pair.start,pair.end]).toEqual([1.5,2]);
+    expect([1,1.625,1.75,2].map(time => transitionProgress(pair,time))).toEqual([0,.15625,.5,1]);
+    expect(compositionAt(project.timeline,1.75).visual.map(sample => sample.sourceTime)).toEqual([4.5,.5]);
+    project.timeline = edit(project,{...selection,type:'move',target:track.id,start:2});
+    expect(configuredTransitions(project.timeline)).toEqual([]);
+  });
   it('migrates a legacy cut with deterministic IDs, source time and an untouched original',() => {
     const original = legacy();
     const migrated = readSnapshot(original);
