@@ -42,6 +42,8 @@ Multitrack transitions reference the preceding visual clip on the same row and u
 
 Grading is clip metadata. The compositor grades the rendered clip into a reusable scratch surface before placing it into the masked or transitioned layer. RGB curves use per-channel tables and imported 3D LUTs use trilinear interpolation. Only graded clips incur the Canvas pixel readback. LUT metadata is validated and bounded before saving.
 
+Animated collages add ordinary photo overlays with editable scale and opacity keyframes through one history operation. Quiet-section suggestions scan bounded, locally decoded audio with per-channel RMS windows. Removing a suggestion trims or splits the selected clip while preserving the original source and the timeline position of material after the cut.
+
 ## Preview performance and proxy storage
 
 The multitrack compositor maps each clip through `clip-source-time.mjs` before it resolves a source frame. Originally it sought a separate decoder for each active video clip on every new source time. Reverse seeks decoded earlier sections again, layered clips repeated the work, and a newer scrub still waited for an obsolete request. Studio now cancels superseded still-frame requests and resolves proxy frames before opening an original decoder. The same clip mapping still controls transforms, masks, keyframes and export.

@@ -6,9 +6,10 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 
 - [x] Shared multitrack transitions with duration, easing, direction, overlap validation and optional source-audio crossfades.
 - [x] Shared multitrack grade controls, RGB curves, tonal color controls, built-in reusable presets and supported 3D LUT import.
-- [ ] Stabilization, subject-aware reframing, silence suggestions, photo enhancement, background removal and animated collages.
+- [x] Local quiet-section suggestions, one-step non-ripple removal, photo enhancement, solid-color background keying, animated collages and additional clip keyboard shortcuts.
+- [ ] Stabilization, subject-aware reframing and general background segmentation.
 - [x] Sparse five-minute proxies that retain the existing per-profile frame and byte budgets.
-- [ ] Expanded shortcuts, large-project profiling and deterministic encoding with real-time fallback.
+- [ ] Large-project profiling and deterministic encoding with real-time fallback.
 
 ## 2 · Footage understanding
 

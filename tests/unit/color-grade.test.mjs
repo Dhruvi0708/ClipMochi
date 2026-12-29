@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {compileGrade,parseGradeLut,validGrade} from '../../dist/project/color-grade.mjs';
+import {compileGrade,parseGradeLut,recommendPhotoGrade,validGrade} from '../../dist/project/color-grade.mjs';
 
 describe('color grading',() => {
   it('combines exposure and channel curves without changing alpha',() => {
@@ -20,5 +20,13 @@ describe('color grading',() => {
     expect(Array.from(pixels)).toEqual([210,120,17,98]);
     expect(() => parseGradeLut(source.replace('SIZE 2','SIZE 33'))).toThrow(/17/);
     expect(() => parseGradeLut(source+'\n0 0 0')).toThrow(/unsupported/);
+  });
+
+  it('protects bright photos and keys only pixels near the chosen background color',() => {
+    expect(recommendPhotoGrade([32,32,32,255]).exposure).toBe(.6);
+    expect(recommendPhotoGrade([255,255,255,255]).highlights).toBe(-8);
+    const pixels = new Uint8ClampedArray([0,255,0,255,255,0,0,180]);
+    compileGrade({background:{color:'#00ff00',tolerance:10,softness:5}})(pixels);
+    expect(Array.from(pixels)).toEqual([0,255,0,0,255,0,0,180]);
   });
 });

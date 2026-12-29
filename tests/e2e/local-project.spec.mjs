@@ -255,6 +255,16 @@ test('renders multitrack transitions in preview and PNG and saves undoable setti
   expect(backup.project.timeline.tracks[0].clips.find(clip => clip.transition)).toMatchObject({
     transition:{kind:'dip'},grade:{exposure:-1}
   });
+  await page.locator('#scrub').fill('0');
+  await page.getByText('Animated photo collage',{exact:true}).click();
+  await page.getByRole('combobox',{name:'Collage photo 1',exact:true}).selectOption({label:'Outgoing.png'});
+  await page.getByRole('combobox',{name:'Collage photo 2',exact:true}).selectOption({label:'Incoming.png'});
+  await page.getByRole('button',{name:'Add collage at playhead'}).click();
+  await expect(page.locator('[data-track-type="overlay"] .multitrack-clip')).toHaveCount(2);
+  await page.locator('#scrub').fill('0.9');
+  await expect.poll(async () => (await previewPixels(page,[[.75,.5]]))[0][2]).toBeGreaterThan(200);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(page.locator('[data-track-type="overlay"] .multitrack-clip')).toHaveCount(0);
 });
 
 test('edits overlapping multitrack clips with drag, trim, split and history',async ({page}) => {
@@ -428,6 +438,42 @@ async function addTone(page,type,frequency) {
   });
   await page.getByRole('button',{name:'Add clip to ' + type[0].toUpperCase()+type.slice(1),exact:true}).click();
 }
+
+test('suggests a quiet range and removes it as one undoable edit',async ({page}) => {
+  await studioProject(page,'Narration review');
+  const offline = await page.evaluate(() => typeof (window.OfflineAudioContext ?? window.webkitOfflineAudioContext) === 'function');
+  test.skip(!offline,'This browser does not provide an offline Web Audio decoder.');
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await addTrack(page,'narration');
+  const voice = tone(440,2);
+  voice.fill(0,44+2*8000,44+2*24000);
+  await page.getByLabel('Import narration',{exact:true}).setInputFiles({name:'Voice.wav',mimeType:'audio/wav',buffer:voice});
+  const row = page.locator('.multitrack-row').filter({has:page.locator('[data-track-type="narration"]')});
+  await row.getByLabel('Duration (s)').fill('2');
+  await row.getByRole('button',{name:'Add clip to Narration'}).click();
+  const clips = row.locator('.multitrack-clip');
+  await clips.first().click();
+  await page.getByText('Find quiet sections',{exact:true}).click();
+  await page.getByRole('button',{name:'Scan clip audio'}).click();
+  await page.getByRole('button',{name:/Seek to quiet section/}).click();
+  await expect(page.locator('#scrub')).toHaveValue('0.58');
+  await page.getByRole('button',{name:/Remove quiet section/}).click();
+  await expect(clips).toHaveCount(2);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(clips).toHaveCount(1);
+  await page.getByRole('button',{name:'Redo',exact:true}).click();
+  await expect(clips).toHaveCount(2);
+  await clips.last().focus();
+  await clips.last().press('End');
+  await expect(page.locator('#scrub')).toHaveValue('2');
+  await clips.last().press('Home');
+  await expect(page.locator('#scrub')).toHaveValue('1.42');
+  const backup = await readBackup(new Blob([(await downloadBackup(page)).bytes]));
+  const [first,second] = backup.project.timeline.tracks.find(track => track.type === 'narration').clips;
+  expect(first.length).toBeCloseTo(.58);
+  expect(second.sourceStart).toBeCloseTo(1.42);
+  expect(Buffer.from(await backup.project.audioAssets[0].file.arrayBuffer())).toEqual(voice);
+});
 
 test('renders a synchronized multitrack WAV with overlap, trim and mute',async ({page}) => {
   test.setTimeout(90000);

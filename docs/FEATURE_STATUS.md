@@ -18,6 +18,7 @@ This inventory distinguishes working entry points seen in the source from capabi
 - Preview Performance offers Auto, Original, Balanced and Performance. Studio can generate local 360p and 540p frame proxies for videos up to five minutes, using sparse samples after 60 seconds. It reuses decoded frames and shows cache size, generation progress and errors. Exports use the original footage.
 - Multitrack transitions include cross-dissolve, dip to black, slide, push, zoom, blur, directional wipe and flash. The incoming clip inspector controls duration, easing, direction and optional source-audio crossfade.
 - Multitrack color grading includes primary adjustments, RGB curves, three tonal color controls, built-in presets and local import of standard-domain 3D .cube LUTs up to 17³.
+- The clip inspector offers measured photo enhancement, solid-color background keying and estimated quiet-range cuts on supported audio. Animated photo collages create editable keyframes on overlay tracks. Focused clips support boundary seeking, trim-to-playhead, and finer movement shortcuts.
 
 ## Partial implementations
 

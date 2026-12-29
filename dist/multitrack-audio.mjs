@@ -6,6 +6,7 @@ import {animatedValue} from './project/clip-animation.mjs';
 import {waveInfo} from './project/wave-duration.mjs';
 import {clipSourceTime,sourceDistance} from './project/clip-source-time.mjs';
 import {configuredTransitions,transitionProgress} from './project/clip-transition.mjs';
+import {quietAudioRanges} from './project/quiet-audio.mjs';
 
 const maxDecodedBytes = 256*1024*1024;
 const sampleRate = 44100;
@@ -24,6 +25,19 @@ async function decodeAudio(context,file) {
     }
     return buffer;
   } catch { return undefined; }
+}
+
+export async function scanClipSilence(asset,clip,signal) {
+  const OfflineContext = globalThis.OfflineAudioContext ?? globalThis.webkitOfflineAudioContext;
+  if (typeof OfflineContext !== 'function') throw new Error('Local audio decoding is unavailable in this browser.');
+  if (!asset?.file || asset.file.size > 32*1024*1024 || !(asset.duration <= 600) || clip.length > 300) {
+    throw new Error('Choose a source up to 32 MiB and ten minutes, with a selection up to five minutes.');
+  }
+  const context = new OfflineContext(1,1,sampleRate);
+  const buffer = await decodeAudio(context,asset.file);
+  signal.throwIfAborted();
+  if (!buffer) throw new Error('The browser could not decode an audio stream for this clip.');
+  return quietAudioRanges(buffer,{...clip,signal});
 }
 
 export function audibleClips(timeline,media,levels) {

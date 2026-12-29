@@ -1,7 +1,7 @@
 import {animatedValue,clipProperties,easings,properties,visibleKeys,visualProperties} from './project/clip-animation.mjs';
 import {defaultMask,maskLimits} from './project/clip-mask.mjs';
 import {activeSpeedPoints,speedPresets} from './project/clip-source-time.mjs';
-import {gradeChannels,gradeControls,gradePresets,gradeWheels,parseGradeLut,validGrade} from './project/color-grade.mjs';
+import {gradeChannels,gradeControls,gradePresets,gradeWheels,parseGradeLut,recommendPhotoGrade,validGrade} from './project/color-grade.mjs';
 
 function labeled(text,control) {
   const label = document.createElement('label');
@@ -41,7 +41,7 @@ function group(title,open,change) {
   return {details,row};
 }
 
-function colorControls(clip,id,preferences,disabled,edit) {
+function colorControls(clip,asset,id,preferences,disabled,edit) {
   const {details,row} = group('Color grade',preferences.gradeOpen,value => { preferences.gradeOpen = value; });
   const saved = clip.grade ?? {};
   const primary = {};
@@ -106,18 +106,50 @@ function colorControls(clip,id,preferences,disabled,edit) {
       file.value = '';
     }
   });
-  for (const input of [...Object.values(primary),...Object.values(curves),...Object.values(wheels),preset,file]) {
+  const keyed = document.createElement('input');
+  keyed.type = 'checkbox';
+  keyed.checked = Boolean(saved.background);
+  const keyColor = document.createElement('input');
+  keyColor.type = 'color';
+  keyColor.value = saved.background?.color ?? '#00ff00';
+  const tolerance = number(saved.background?.tolerance ?? 12,0,70);
+  const softness = number(saved.background?.softness ?? 8,1,50);
+  for (const input of [...Object.values(primary),...Object.values(curves),...Object.values(wheels),
+    preset,file,keyed,keyColor,tolerance,softness]) {
     input.disabled = disabled;
+  }
+  if (clip.kind === 'photo' && asset) {
+    const enhance = button('Enhance photo',disabled,async () => {
+      enhance.disabled = true;
+      const image = new Image();
+      image.src = asset.thumbnail ?? asset.url;
+      try {
+        await image.decode();
+        if (!enhance.isConnected) return;
+        const canvas = document.createElement('canvas');
+        canvas.width = 64;
+        canvas.height = 36;
+        const context = canvas.getContext('2d');
+        context.drawImage(image,0,0,64,36);
+        apply({...saved,...recommendPhotoGrade(context.getImageData(0,0,64,36).data)});
+      } catch (error) { message.textContent = error.message || 'Could not measure this photo.'; }
+      finally { enhance.disabled = false; }
+    });
+    row.append(enhance);
   }
   row.append(labeled('Grade preset',preset),button('Apply preset',disabled,() => apply(
     preset.value === 'neutral' ? undefined : gradePresets[preset.value])),
+    labeled('Remove solid-color background',keyed),labeled('Background color',keyColor),
+    labeled('Key tolerance (%)',tolerance),labeled('Key softness (%)',softness),
     labeled('Import 3D LUT',file),remove,button('Apply color grade',disabled,() => {
       const points = Object.fromEntries(Object.entries(curves).filter(([,input]) => input.value.trim())
         .map(([key,input]) => [key,input.value.split(',').map(pair => pair.split(':').map(value =>
           value.trim() ? Number(value) : NaN))]));
       apply({...Object.fromEntries(Object.entries(primary).map(([key,input]) => [key,input.valueAsNumber])),
         curves:points,wheels:Object.fromEntries(Object.entries(wheels).map(([key,input]) => [key,input.value])),
-        ...(lut ? {lut} : {})});
+        ...(lut ? {lut} : {}),...(keyed.checked ? {background:{
+          color:keyColor.value,tolerance:tolerance.valueAsNumber,softness:softness.valueAsNumber
+        }} : {})});
     }),button('Reset color grade',disabled || !clip.grade,() => apply()),message);
   return details;
 }
@@ -207,7 +239,7 @@ function speedControls(clip,id,preferences,disabled,edit) {
   return details;
 }
 
-export function clipInspector({clip,track,playhead,edit,seek,busy,preferences,refreshPreview}) {
+export function clipInspector({clip,asset,track,playhead,edit,seek,busy,preferences,refreshPreview}) {
   const panel = document.createElement('section');
   panel.className = 'clip-properties';
   panel.setAttribute('aria-label','Clip properties and keyframes');
@@ -305,7 +337,7 @@ export function clipInspector({clip,track,playhead,edit,seek,busy,preferences,re
   panel.append(animation);
   if (clip.kind === 'photo' || clip.kind === 'video') {
     panel.append(maskControls(clip,id,preferences,disabled,edit,refreshPreview));
-    panel.append(colorControls(clip,id,preferences,disabled,edit));
+    panel.append(colorControls(clip,asset,id,preferences,disabled,edit));
   }
   if (clip.kind === 'video') panel.append(speedControls(clip,id,preferences,disabled,edit));
   return {panel,update() {

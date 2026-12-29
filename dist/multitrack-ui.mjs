@@ -2,6 +2,8 @@ import {assetKind,timelineDuration,trackAccepts,trackLabels,visualTrack} from '.
 import {mediaName} from './media-library.mjs';
 import {clipInspector,keyframeMarkers} from './clip-inspector.mjs';
 import {transitionKinds,transitionEasings,transitionDirections,transitionPairs} from './project/clip-transition.mjs';
+import {hasForwardAudio} from './project/clip-source-time.mjs';
+import {scanClipSilence} from './multitrack-audio.mjs';
 
 function element(tag,text,className) {
   const node = document.createElement(tag);
@@ -43,13 +45,35 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
   const zoom = byId('multitrack-zoom');
   const types = byId('track-type');
   const status = byId('multitrack-status');
+  const collage = byId('photo-collage');
+  const photoFields = [...collage.querySelectorAll('.collage-photo')];
+  const addCollage = byId('add-collage');
+  let collageOptions;
   let selection;
   let marker;
   let drag;
   let renderedBusy;
   let updateProperties;
+  let quietScan;
   const inspectorPreferences = new Map();
   for (const [type,label] of Object.entries(trackLabels)) types.add(new Option(label,type));
+  addCollage.addEventListener('click',() => edit({type:'add-collage',start:state().playhead,
+    length:byId('collage-duration').valueAsNumber,assets:photoFields.map(field => field.value).filter(Boolean)}));
+
+  function updateCollage(media,busy) {
+    const options = media.filter(asset => assetKind(asset) === 'photo').map(asset => [asset.id,mediaName(asset)]);
+    const signature = JSON.stringify(options);
+    if (signature !== collageOptions) {
+      collageOptions = signature;
+      for (const field of photoFields) {
+        const selected = field.value;
+        field.replaceChildren(new Option('Choose photo',''),...options.map(([id,name]) => new Option(name,id)));
+        if (options.some(([id]) => id === selected)) field.value = selected;
+      }
+    }
+    collage.hidden = options.length < 2;
+    for (const control of [...photoFields,byId('collage-duration'),addCollage]) control.disabled = busy;
+  }
 
   function edit(operation) {
     try {
@@ -182,6 +206,48 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
     return section;
   }
 
+  function silenceControls(track,clip,project,busy) {
+    const section = element('details',undefined,'shot-appearance');
+    section.append(element('summary','Find quiet sections'));
+    const message = element('p','Uses the audio level to estimate quiet sections. Preview a suggestion before removing it.','hint');
+    message.setAttribute('role','status');
+    const suggestions = element('ul');
+    const asset = [...project.media,...project.audioAssets].find(item => item.id === clip.mediaId);
+    const cancel = action('Cancel scan','Cancel quiet scan',() => quietScan?.abort());
+    cancel.hidden = true;
+    const analyze = action('Scan clip audio','Scan clip audio',async () => {
+      const controller = new AbortController();
+      quietScan = controller;
+      analyze.disabled = true;
+      cancel.hidden = false;
+      suggestions.replaceChildren();
+      message.textContent = 'Scanning source audio…';
+      try {
+        const ranges = await scanClipSilence(asset,clip,controller.signal);
+        message.textContent = ranges.length ?
+          `Found ${ranges.length} quiet sections. Removal leaves the remaining clips in place.` :
+          'No sustained quiet sections were found.';
+        for (const [from,to] of ranges.slice(0,12)) {
+          const label = `${(clip.start+from).toFixed(2)}–${(clip.start+to).toFixed(2)} s`;
+          const item = element('li',label);
+          item.append(action('Seek to start','Seek to quiet section '+label,() => seek(clip.start+from)),
+            action('Remove quiet section','Remove quiet section '+label,() => edit({
+              type:'remove-quiet-range',trackId:track.id,clipId:clip.id,from,to
+            })));
+          suggestions.append(item);
+        }
+      } catch (error) {
+        message.textContent = controller.signal.aborted ? 'Scan cancelled.' : error.message;
+      } finally {
+        if (quietScan === controller) quietScan = undefined;
+        analyze.disabled = false;
+        cancel.hidden = true;
+      }
+    },busy || track.locked);
+    section.append(message,analyze,cancel,suggestions);
+    return section;
+  }
+
   function setPosition(playhead) {
     if (marker) marker.style.left = (100*playhead/Number(marker.dataset.span)) + '%';
     updateProperties?.();
@@ -190,6 +256,7 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
 
   function selected() {
     const {timeline,project,playhead,busy} = state();
+    updateCollage(project.media,busy);
     if (!timeline?.enabled || !selection) return;
     const track = timeline.tracks.find(track => track.clips.some(clip => clip.id === selection));
     const clip = track?.clips.find(clip => clip.id === selection);
@@ -198,6 +265,7 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
   }
 
   function render() {
+    quietScan?.abort();
     const {timeline,project,playhead,busy} = state();
     const tab = byId('multitrack-toggle');
     const active = Boolean(timeline?.enabled);
@@ -296,6 +364,8 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
         chip.style.width = (100*clip.length/span) + '%';
         chip.style.top = (.35 + slot*2.05) + 'rem';
         chip.draggable = !busy && !track.locked;
+        chip.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End S I O Delete');
+        chip.title = 'Arrow keys move · Shift+arrow moves one frame · Home/End seek · S splits · I/O trim at playhead';
         chip.addEventListener('dragstart',event => {
           const box = lane.getBoundingClientRect();
           drag = {trackId,clipId:clip.id,kind:clip.kind,offset:Math.max(0,(event.clientX-box.left)*span/box.width-clip.start)};
@@ -304,11 +374,23 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
         });
         chip.addEventListener('dragend',() => { drag = undefined; });
         chip.addEventListener('keydown',event => {
-          if (busy || track.locked || event.altKey || event.ctrlKey || event.metaKey) return;
+          if (busy || event.altKey || event.ctrlKey || event.metaKey) return;
+          if (event.key === 'Home' || event.key === 'End') {
+            seek(event.key === 'Home' ? clip.start : clip.start+clip.length);
+            event.preventDefault();
+            return;
+          }
+          if (track.locked) return;
           const selected = {trackId,clipId:clip.id};
-          const step = event.key === 'ArrowLeft' ? -.1 : event.key === 'ArrowRight' ? .1 : 0;
-          if (step) edit({type:'move',...selected,target:trackId,start:Math.max(0,Math.round((clip.start+step)*100)/100)});
-          else if (event.key.toLowerCase() === 's') edit({type:'split',...selected,time:state().playhead});
+          const step = event.shiftKey ? 1/30 : .1;
+          const key = event.key.toLowerCase();
+          if (key === 'arrowleft' || key === 'arrowright') {
+            edit({type:'move',...selected,target:trackId,start:Math.max(0,clip.start+(key === 'arrowleft' ? -step : step))});
+          } else if (key === 's') edit({type:'split',...selected,time:state().playhead});
+          else if (key === 'i' || key === 'o') {
+            const offset = state().playhead-clip.start;
+            edit({type:'trim',...selected,head:key === 'i' ? offset : 0,tail:key === 'o' ? clip.length-offset : 0});
+          }
           else if (event.key === 'Delete') edit({type:'delete-clip',...selected});
           else return;
           event.preventDefault();
@@ -328,10 +410,13 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
     if (selectedClip) {
       if (!inspectorPreferences.has(selectedClip.id)) inspectorPreferences.set(selectedClip.id,{});
       const properties = clipInspector({clip:selectedClip,track:selectedTrack,playhead:() => state().playhead,
-        edit,seek,busy,preferences:inspectorPreferences.get(selectedClip.id),refreshPreview:onSelection});
+        asset:assetMap.get(selectedClip.mediaId),edit,seek,busy,preferences:inspectorPreferences.get(selectedClip.id),refreshPreview:onSelection});
       updateProperties = properties.update;
       inspector.append(...clipControls(selectedTrack,selectedClip,timeline,busy),properties.panel);
       if (visualTrack(selectedClip.kind)) inspector.append(transitionControls(selectedTrack,selectedClip,busy));
+      if (['video','music','narration'].includes(selectedClip.kind) && hasForwardAudio(selectedClip)) {
+        inspector.append(silenceControls(selectedTrack,selectedClip,project,busy));
+      }
     }
     if (focused) (root.querySelector('[data-focus-key="' + CSS.escape(focused) + '"]:enabled') ??
       byId('track-add')).focus({preventScroll:true});

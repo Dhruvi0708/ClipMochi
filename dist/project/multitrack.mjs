@@ -155,7 +155,30 @@ export function editTimeline(timeline,operation,project) {
   const {type,trackId,clipId} = operation;
   const index = next.tracks.findIndex(track => track.id === trackId);
   const track = next.tracks[index];
-  if (type === 'add-track') {
+  if (type === 'add-collage') {
+    const {assets,start,length} = operation;
+    if (!Array.isArray(assets) || assets.length < 2 || assets.length > 4 ||
+        new Set(assets).size !== assets.length || !finite(start) || start < 0 ||
+        !finite(length) || length < 1 || length > 30 ||
+        assets.some(id => !project.media.some(asset => asset.id === id && assetKind(asset) === 'photo'))) {
+      throw new Error('Choose two to four different photos and a duration from 1 to 30 seconds.');
+    }
+    const points = assets.length === 2 ? [[-25,0],[25,0]] :
+      [[-25,-25],[25,-25],assets.length === 3 ? [0,25] : [-25,25],[25,25]];
+    const tracks = assets.map((mediaId,index) => {
+      const [x,y] = points[index];
+      return {id:crypto.randomUUID(),type:'overlay',name:'Collage '+(index+1),locked:false,muted:false,visible:true,
+        clips:[{id:crypto.randomUUID(),kind:'photo',mediaId,start,length,sourceStart:0,rate:1,
+          appearance:{fit:'cover'},transform:{x,y,scale:48},
+          keyframes:{
+            scale:[{time:0,value:42,easing:'ease-out'},{time:.7,value:48,easing:'linear'}],
+            opacity:[{time:index*.1,value:0,easing:'ease-out'},{time:.5+index*.1,value:100,easing:'linear'}]
+          }}]};
+    });
+    next.tracks.unshift(...tracks);
+    const {visual} = compositionLayers(next);
+    enforceOverlap(visual.filter(clip => clip.mediaId),'visual');
+  } else if (type === 'add-track') {
     if (!Object.hasOwn(trackLabels,operation.kind)) throw new Error('Choose a supported track type.');
     next.tracks.unshift({id:crypto.randomUUID(),type:operation.kind,name:trackLabels[operation.kind],
       locked:false,muted:false,visible:true,clips:[]});
@@ -201,6 +224,16 @@ export function editTimeline(timeline,operation,project) {
       const right = trimRange({...structuredClone(clip),id:crypto.randomUUID()},offset,0);
       trimRange(clip,0,clip.length-offset);
       track.clips.splice(clipIndex+1,0,right);
+    } else if (type === 'remove-quiet-range') {
+      const {from,to} = operation;
+      if (!hasForwardAudio(clip) || ![from,to].every(finite) || from < 0 || to > clip.length ||
+          to-from < minLength || clip.kind === 'photo' || clip.kind === 'text') {
+        throw new Error('Choose a valid quiet interval on a forward, constant-speed clip.');
+      }
+      const keep = [];
+      if (from >= minLength) keep.push(trimRange({...structuredClone(clip)},0,clip.length-from));
+      if (clip.length-to >= minLength) keep.push(trimRange({...structuredClone(clip),id:keep.length ? crypto.randomUUID() : clip.id},to,0));
+      track.clips.splice(clipIndex,1,...keep);
     } else if (type === 'clip-mask') {
       if (operation.values === undefined) delete clip.mask;
       else clip.mask = {...(clip.mask ?? defaultMask(operation.values.shape)),...operation.values};
@@ -225,6 +258,6 @@ export function editTimeline(timeline,operation,project) {
       throw new Error('Unsupported timeline edit.');
     }
   }
-  if (['add-clip','delete-clip','move','trim','split'].includes(type)) reconcileTransitions(next);
+  if (['add-clip','delete-clip','move','trim','split','remove-quiet-range'].includes(type)) reconcileTransitions(next);
   return validateTimeline(next,project);
 }

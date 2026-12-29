@@ -72,3 +72,5 @@ The initial Linux WebKit trace reached 100% generation and timed out before the 
 ## Multitrack transitions and grading
 
 Generated red and blue photos check dissolve and dip-to-black pixels, preview and PNG parity, undo and redo, and transition and grade metadata in portable backups. The focused Playwright test passed in Chromium, Firefox and WebKit. Unit tests cover transition timing, overlap invalidation, LUT interpolation and validation, color grading with alpha, and long-proxy sampling bounds.
+
+The browser regression also adds an animated two-photo collage to the cut and undoes the operation. A generated PCM WAV with a known silent interval checks quiet-range detection, preview seeking, a reversible non-ripple cut, clip boundary shortcuts and preservation of the original audio in a portable backup.

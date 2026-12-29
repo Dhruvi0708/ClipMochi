@@ -33,6 +33,7 @@ Deployment cutover is a separate approval. The current static Site still uses it
 - [x] Phase G adds browser-local frame proxies, preview quality modes, a bounded decoded-frame cache and measured scrubbing and retiming benchmarks.
 - [x] Phase H adds multitrack transitions with shared preview and export timing, duration, easing, overlap validation and optional source-audio crossfades.
 - [x] Multitrack grading includes primary controls, RGB curves, tonal color controls, built-in presets and bounded 3D LUT import.
+- [x] Add local quiet-section edits, measured photo enhancement, solid-color keying, animated photo collages and clip shortcuts.
 - [ ] Stabilization, subject-aware reframing and timestamp-driven encoding remain open.
 
 ## Remaining milestones in implementation order
