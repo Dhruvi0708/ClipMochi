@@ -207,6 +207,41 @@ test('recovers timeline, subtitle and mix edits after an interrupted write',asyn
   await expect(reopened.locator('#save-status')).toHaveText('Saved on this device.');
 });
 
+test('confirms Milo storyboard and multitrack proposals and rejects locked edits',async ({page}) => {
+  await studioProject(page,'Milo review');
+  await addPhoto(page,'Opening.png','#ff8888');
+  await addPhoto(page,'Ending.png','#88aaff');
+  await page.getByText('Milo Film Director',{exact:true}).click();
+  await page.getByLabel('Film purpose').fill('Travel diary');
+  await page.getByLabel('Audience',{exact:true}).fill('Family');
+  await page.getByLabel('Target duration (s)',{exact:true}).fill('4');
+  await page.getByRole('button',{name:'Draft storyboard'}).click();
+  const board = page.getByRole('list',{name:'Proposed storyboard'});
+  await expect(board.getByRole('listitem')).toHaveCount(2);
+  await board.getByRole('button',{name:'Move earlier'}).last().click();
+  await expect(board.getByRole('listitem').first()).toContainText('Ending.png');
+  await page.getByRole('button',{name:'Apply proposal',exact:true}).click();
+  await expect(page.locator('#prompt')).toHaveValue(/Travel diary/);
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  const chip = page.getByRole('button',{name:/Ending.png at 0.00 seconds/});
+  await chip.click();
+  const message = page.getByLabel('Ask Milo to edit');
+  const propose = page.getByRole('button',{name:'Propose edit',exact:true});
+  await message.fill('move selected clip to 1 seconds');
+  await propose.click();
+  await expect(chip).toBeVisible();
+  await page.getByRole('button',{name:'Apply proposal',exact:true}).click();
+  await expect(page.getByRole('button',{name:/Ending.png at 1.00 seconds/})).toBeVisible();
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(chip).toBeVisible();
+  await chip.click();
+  await page.getByRole('button',{name:'Lock Main video track 1',exact:true}).click();
+  await message.fill('remove selected clip');
+  await propose.click();
+  await expect(page.locator('#milo-status')).toContainText('Unlock');
+  await expect(chip).toBeVisible();
+});
+
 test('analyzes a generated photo locally and applies a reversible focus crop',async ({page}) => {
   await studioProject(page,'Focus review');
   const png = await page.evaluate(() => {

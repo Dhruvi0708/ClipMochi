@@ -46,6 +46,8 @@ Animated collages add ordinary photo overlays with editable scale and opacity ke
 
 Footage review captures bounded 64 × 36 readable frames and transfers pixel buffers to a local worker for exposure, sharpness, frame differences, global translation and perceptual fingerprints. Studio keeps at most 64 results per session. Motion assistance stores a validated source-time curve with the clip and applies it after source-time mapping. Stabilization is a sampled translation estimate for short clips. Focus reframing is based on edge saliency. Both can crop the source, and subjective findings require editor review.
 
+Milo's local command registry maps bounded phrases to explicit clip operations. The editor validates a proposed operation at preview time and again at confirmation. Storyboards use the existing sequential planner and save through shared edit history. Capture-order mode reads bounded JPEG EXIF headers and labels file modification time as an estimate. B-roll uses overlapping caption words and metadata for unused originals.
+
 ## Preview performance and proxy storage
 
 The multitrack compositor maps each clip through `clip-source-time.mjs` before it resolves a source frame. Originally it sought a separate decoder for each active video clip on every new source time. Reverse seeks decoded earlier sections again, layered clips repeated the work, and a newer scrub still waited for an obsolete request. Studio now cancels superseded still-frame requests and resolves proxy frames before opening an original decoder. The same clip mapping still controls transforms, masks, keyframes and export.

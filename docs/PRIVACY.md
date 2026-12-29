@@ -15,3 +15,5 @@ My Projects can archive a cut for later restoration. Permanent per-project delet
 Imported .cube LUTs are parsed on the device. Validated color table values become part of the project and travel with its portable backup and named versions.
 
 Footage review transfers sampled pixels to a worker in the same browser. Quality metrics and visual fingerprints remain in a bounded session cache. Applied motion estimates are saved with project edits. Visual search asks for permission before it starts its model download.
+
+Guided Milo proposals and B-roll matching run locally. Chronological drafts read JPEG date metadata only and label estimated ordering. Applied film direction becomes part of the project snapshot.

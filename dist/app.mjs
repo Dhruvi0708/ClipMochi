@@ -10,6 +10,9 @@ import {readSrt,subtitleFile,subtitlesAt} from './subtitles.mjs';
 import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
 import {connectVisualSearch} from './visual-search.mjs';
 import {connectFootageAnalysis,createFootageAnalyzer} from './footage-analysis.mjs';
+import {connectMilo} from './milo-director.mjs';
+import {proposeMiloOperation,rankBroll} from './project/milo-operations.mjs';
+import {memorySequence} from './project/memory-sequence.mjs';
 import {connectShotTimeline} from './shot-timeline.mjs';
 import {appearanceControls,drawShotImage} from './shot-appearance.mjs';
 import {connectMediaDetails,findDuplicateMedia,mediaName} from './media-library.mjs';
@@ -223,6 +226,7 @@ function controls() {
   byId('record-voice').disabled = busy || !voiceFormat || !navigator.mediaDevices?.getUserMedia || playhead >= duration;
   byId('stop-voice').hidden = voiceRecorder?.state !== 'recording';
   for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #subtitle-appearance input, #subtitle-appearance select, #version-form input, #version-form button, #saved-versions button, #story-notes input, #remove-narration, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
+  milo.sync();
   for (const element of document.querySelectorAll('#emotion-curve input, #emotion-reset, #replacement-options button')) element.disabled = busy;
   byId('media-search').disabled = byId('media-folder-filter').disabled = busy || !media.length;
   visualSearch.controls(busy,media.length > 0);
@@ -487,6 +491,84 @@ const multitrackUI = connectMultitrack({
   }
 });
 let transformDraft;
+const milo = connectMilo({
+  state:() => ({busy,enabled:timeline?.enabled,media}),
+  seek:setPlayhead,
+  async plan({purpose,audience,mood,duration,ratio,memory}) {
+    if (timeline?.enabled || !media.length || !Number.isInteger(duration) || duration < 1 || duration > 600 ||
+        !['memory','cinematic','energetic'].includes(mood) || !['wide','tall','square'].includes(ratio)) {
+      throw new Error('Choose a valid film brief and open the sequential editor.');
+    }
+    const direction = [purpose.trim(),audience.trim() ? 'For '+audience.trim() : '',
+      mood === 'energetic' ? 'Quick highlights' : mood === 'cinematic' ? 'Cinematic highlights' : 'Gentle memory film']
+      .filter(Boolean).join('. ');
+    const base = JSON.stringify(shots);
+    const before = durationOfCut();
+    const sources = [...media];
+    const chronology = memory ? await memorySequence(sources) : [];
+    let planned = roughPlan(sources,{prompt:duration+' seconds. '+direction,seconds:presets[mood].seconds,points:activeCurve()});
+    if (memory) {
+      const positions = new Map(chronology.map(({asset,source,chapter},index) => [asset.id,{index,source,chapter}]));
+      planned = planned.sort((a,b) => positions.get(a.id).index-positions.get(b.id).index).map(shot => {
+        const {source,chapter} = positions.get(shot.id);
+        return {...shot,decision:`Chapter ${chapter} · ${source}. Adjust the order if needed.`};
+      });
+    }
+    return {shots:planned,before,base,direction,mood,ratio,duration,memory};
+  },
+  propose(message) {
+    if (timeline?.enabled) {
+      const selected = multitrackUI.selected();
+      let operation,description,previewTime;
+      if (/^suggest b[- ]?roll[.!]?$/i.test(message.trim())) {
+        const track = timeline.tracks.find(row => row.type === 'overlay' && !row.locked && row.visible);
+        const cue = captions.find(caption => caption.start <= playhead && playhead < caption.end);
+        if (!track || !cue) throw new Error('Add an unlocked overlay track and place the playhead in a subtitle cue.');
+        const used = new Set(timeline.tracks.flatMap(row => row.clips.map(clip => clip.mediaId)));
+        const [match] = rankBroll(cue.text,media,used);
+        if (!match) throw new Error('No unused source matched words in this cue. Add descriptive media names or story notes.');
+        const {asset} = match;
+        const candidate = draftShot(asset,Math.min(3,cue.end-playhead));
+        operation = {type:'add-clip',trackId:track.id,clip:{kind:asset.isPhoto ? 'photo' : 'video',mediaId:asset.id,
+          start:playhead,length:candidate.length,sourceStart:candidate.start,rate:1,appearance:{muted:true}}};
+        description = 'Insert '+mediaName(asset)+' above the current cut. Its media notes or filename match words in this subtitle.';
+        previewTime = playhead;
+      } else {
+        operation = proposeMiloOperation(message,selected);
+        description = message.trim();
+        previewTime = operation.time ?? selected.clip.start;
+      }
+      const next = editTimeline(timeline,operation,projectSnapshot());
+      return {base:timeline,operation,previewTime,
+        description:`${description} · current cut ${timelineDuration(timeline).toFixed(1)} s · proposed cut ${timelineDuration(next).toFixed(1)} s`};
+    }
+    const proposed = reviseCut(message,shots,editAssets());
+    return {...proposed,before:durationOfCut(),base:JSON.stringify(shots)};
+  },
+  apply(draft) {
+    if (busy) throw new Error('Wait for Studio to finish the current operation.');
+    if (draft.operation) {
+      if (timeline !== draft.base || !timeline?.enabled) throw new Error('The timeline changed. Request a fresh proposal.');
+      timeline = editTimeline(timeline,draft.operation,projectSnapshot());
+      updateMultitrack();
+      return;
+    }
+    if (timeline?.enabled || JSON.stringify(shots) !== draft.base ||
+        draft.shots.some(shot => !media.some(asset => asset.id === shot.id))) {
+      throw new Error('The cut or media changed. Request a fresh storyboard.');
+    }
+    if (draft.direction !== undefined) {
+      byId('prompt').value = draft.direction;
+      byId('style').value = draft.mood;
+      byId('ratio').value = draft.ratio;
+      byId('story-duration').value = draft.duration;
+    }
+    shots = draft.shots;
+    playhead = 0;
+    byId('storyboard').open = true;
+    update();
+  }
+});
 const previewTransform = connectPreviewTransform({canvas:screen,selected:multitrackUI.selected,
   commit:multitrackUI.edit,onDraft:draft => {
     transformDraft = draft;

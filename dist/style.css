@@ -254,3 +254,4 @@
 .pip-guide { position: absolute; background: #f2e6ff; box-shadow: 0 0 2px #593686; }
 .pip-guide[data-axis="x"] { inset-block: 0; width: 1px; }
 .pip-guide[data-axis="y"] { inset-inline: 0; height: 1px; }
+.milo-source-preview :is(video,img) { display:block; max-width:100%; max-height:12rem; border-radius:.5rem; }

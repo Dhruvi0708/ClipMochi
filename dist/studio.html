@@ -55,6 +55,32 @@
 <label for="prompt">Direction for Milo</label><textarea id="prompt" rows="2" placeholder="Try “make it quick and fade out” or “put photos last”" disabled></textarea>
 <div class="fields"><div><label for="style">Style</label><select id="style" disabled><option value="memory">Memory Film</option><option value="cinematic">Cinematic</option><option value="energetic">Energetic</option><option value="aesthetic">Aesthetic</option><option value="travel">Travel Vlog</option><option value="professional">Professional</option><option value="celebration">Celebration</option><option value="devotional">Devotional</option><option value="vintage">Vintage</option></select></div><div><label for="ratio">Frame</label><select id="ratio" disabled><option value="wide">16:9 Landscape</option><option value="tall">9:16 Portrait</option><option value="square">1:1 Square</option><option value="portrait">4:5 Portrait</option><option value="classic">4:3 Classic</option><option value="cinema">21:9 Widescreen</option></select></div></div>
 <button class="button primary" id="cut" disabled>✦ Make a rough cut</button>
+<details class="visual-search" id="milo-director">
+  <summary>Milo Film Director</summary>
+  <label for="milo-mode">Editing mode</label>
+  <select id="milo-mode"><option value="copilot">Co-Pilot</option><option value="magic">Magic</option><option value="pro">Pro</option></select>
+  <form id="milo-guide">
+    <label for="milo-purpose">Film purpose</label><input id="milo-purpose" maxlength="100" placeholder="Birthday, travel diary…">
+    <label for="milo-audience">Audience</label><input id="milo-audience" maxlength="100" placeholder="Family, followers…">
+    <label for="milo-mood">Mood</label><select id="milo-mood"><option value="memory">Warm</option><option value="cinematic">Cinematic</option><option value="energetic">Energetic</option></select>
+    <label for="milo-duration">Target duration (s)</label><input id="milo-duration" type="number" min="1" max="600" value="30" required>
+    <label for="milo-platform">Delivery frame</label><select id="milo-platform"><option value="wide">Landscape video</option><option value="tall">Vertical reel</option><option value="square">Square post</option></select>
+    <label class="mix-check"><input id="milo-memory" type="checkbox"> Draft in capture order</label>
+    <button type="submit" id="milo-create" class="button secondary small">Draft storyboard</button>
+  </form>
+  <form id="milo-conversation">
+    <label for="milo-message">Ask Milo to edit</label><input id="milo-message" maxlength="160" placeholder="Try “split selected clip”" required>
+    <button type="submit" id="milo-send" class="button secondary small">Propose edit</button>
+  </form>
+  <p class="hint" id="milo-status" role="status"></p>
+  <div id="milo-result" hidden>
+    <p class="hint" id="milo-comparison"></p>
+    <ol id="milo-board" aria-label="Proposed storyboard"></ol>
+    <div id="milo-source-preview" class="milo-source-preview"></div>
+    <button type="button" id="milo-apply" class="button primary small">Apply proposal</button>
+    <button type="button" id="milo-discard" class="button secondary small">Discard proposal</button>
+  </div>
+</details>
 <fieldset class="studio-settings">
   <legend>Audio mix</legend>
   <label for="music">Background music <small>(optional)</small></label>

@@ -20,12 +20,14 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 
 ## 3 · Milo
 
-- [ ] Guided creation, editable scene planning, conversational commands and project memory.
-- [ ] Magic, Co-Pilot and Pro workflows, validated operations, preview and confirmation, plus optional provider integration.
+- [x] Guided local storyboard drafting, reorderable scenes, source previews, supported conversational edits and persisted applied film direction.
+- [x] Magic, Co-Pilot and Pro entry points, validated clip operations and explicit confirmation through shared undo history.
+- [ ] Contextual conversation memory, richer timeline recommendations, rendered proposal comparisons and optional provider integration.
 
 ## 4 · Creative intelligence
 
-- [ ] Emotion Curve 2.0, timestamp-based Memory Reconstruction, opt-in editing preferences, reference style and Smart B-roll.
+- [x] Editable chronological drafts with JPEG capture metadata and labeled date estimates, plus caption-to-media B-roll suggestions.
+- [ ] Emotion Curve 2.0, opt-in editing preferences, reference-style analysis and semantic B-roll ranking.
 - [ ] Consent-based person grouping, editable titles and sequences, reusable presets, version branching and Social Media Kit.
 
 ## 5 · Audio and captions

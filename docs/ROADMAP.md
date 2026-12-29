@@ -39,6 +39,8 @@ Deployment cutover is a separate approval. The current static Site still uses it
 
 ## Remaining milestones in implementation order
 
+The implementation checklist records verified progress within the milestones below. Guided Milo proposals, capture-order drafts, and caption-matched B-roll are available in the local Studio. [Part 1 checklist](FINAL_IMPLEMENTATION.md)
+
 1. **Professional editing engine** — Add shared preview and export transitions, then advance grading and deterministic export.
 2. **Intelligent footage understanding** — Isolate sampling and quality analysis. Add blur and shake analysis, perceptual near-duplicates and actionable review.
 3. **Milo AI Director** — Add guided creation, validated edit proposals, previews, confirmation, and undo.
