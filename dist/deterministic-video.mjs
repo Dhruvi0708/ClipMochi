@@ -34,7 +34,7 @@ export async function encodeDeterministicVideo({canvas,duration,fps,bitrate,pain
       const timestamp = Math.round(index*1e6/fps);
       const end = Math.round(Math.min(duration,(index+1)/fps)*1e6);
       const frame = new VideoFrame(canvas,{timestamp,duration:Math.max(1,end-timestamp)});
-      try { encoder.encode(frame,{keyFrame:index % (fps*2) === 0}); }
+      try { encoder.encode(frame,{keyFrame:index % fps === 0}); }
       finally { frame.close(); }
       progress(index/fps);
     }

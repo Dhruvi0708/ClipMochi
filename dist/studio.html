@@ -50,6 +50,9 @@
   <p class="hint">Uses your photos and sampled video frames. The search runs on this device after the first model download.</p>
   <p class="hint" id="visual-status" role="status"></p>
   <ul id="visual-results" aria-label="Matching scenes"></ul>
+  <label for="visual-tag-source">Source to tag</label><select id="visual-tag-source"></select>
+  <button class="button secondary small" id="visual-tag" type="button" disabled>Suggest visual tags</button>
+  <p class="hint" id="visual-tags"></p>
 </details>
 <details class="visual-search" id="footage-analysis">
   <summary>Review footage quality</summary>
@@ -326,6 +329,22 @@
     <button class="button secondary" id="stop-reading-caption" type="button" hidden>Stop reading</button>
   </div>
   <div id="subtitle-appearance"></div>
+  <details class="shot-appearance">
+    <summary>Translate captions locally</summary>
+    <div class="appearance-fields">
+      <label for="translate-from">Caption source language</label>
+      <select id="translate-from"><option value="en">English</option><option value="hi">Hindi</option><option value="gu">Gujarati</option></select>
+      <label for="translate-to">Caption target language</label>
+      <select id="translate-to"><option value="hi">Hindi</option><option value="gu">Gujarati</option><option value="en">English</option></select>
+      <label class="mix-check"><input id="translate-consent" type="checkbox"> Allow browser language-pack downloads</label>
+      <button id="translate-check" type="button">Check language pair</button>
+      <button id="translate-run" type="button" disabled>Translate draft</button>
+      <button id="translate-cancel" type="button" hidden>Cancel translation</button>
+      <button id="translate-apply" type="button" hidden>Apply translated captions</button>
+      <p class="hint" id="translation-status" role="status"></p>
+      <p id="translation-preview"></p>
+    </div>
+  </details>
   <ol id="caption-list" aria-label="Timed subtitles"></ol>
   <div class="caption-actions">
     <label class="caption-burn"><input id="burn-captions" type="checkbox" checked> Include subtitles in video</label>

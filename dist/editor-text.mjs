@@ -14,7 +14,7 @@ const subtitleFields = [
   ...common,
   ['background','Background','select','dark',[['dark','Dark box'],['outline','Text outline']]],
   ['animation','Subtitle animation','select','none',[['none','None'],['fade','Fade in'],['rise','Rise in'],
-    ['karaoke','Karaoke (estimated timing, Latin text)']]],
+    ['karaoke','Karaoke (file timing or estimate, Latin text)']]],
   ['keywords','Highlight words (Latin text)','text',''],
   ['accent','Highlight color','color','#ffcf71']
 ];
@@ -105,7 +105,7 @@ export function drawSubtitles(context,text,style,timing) {
   context.lineJoin = 'round';
   const keywords = new Set((typeof style.keywords === 'string' ? style.keywords : '').toLowerCase().split(/[,\s]+/).filter(Boolean));
   const karaoke = style.animation === 'karaoke' && timing && /^[\x20-\x7e\n]*$/.test(text);
-  const activeWord = karaoke ? Math.floor(timing.fraction*(text.match(/\b[\w'-]+\b/g)?.length ?? 0)) : -1;
+  const activeWord = karaoke ? timing.suppliedWord ?? Math.floor(timing.fraction*(text.match(/\b[\w'-]+\b/g)?.length ?? 0)) : -1;
   let wordIndex = 0;
   lines.forEach((line,index) => {
     const y = top+size+index*lineHeight;

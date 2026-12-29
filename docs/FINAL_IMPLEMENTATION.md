@@ -17,7 +17,8 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 
 - [x] Local worker pipeline with quality, scenes, motion, estimated focus, highlight ranking, perceptual similarity, progress, cancellation and session caching.
 - [x] Initial cut review with preview seeks and reversible exposure, repeat removal and splits.
-- [ ] Extend tagging, audio and speech classification, searchable metadata, mood/context estimates and review for audio clipping, framing and music balance.
+- [x] Optional searchable visual tag estimates reuse the existing local embedding model and its download consent.
+- [ ] Extend tagging and review for mood, speech, audio clipping, framing and music balance. Verify the native model on a device with its weights installed.
 
 ## 3 · Milo
 
@@ -35,7 +36,8 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 
 - [x] Record additional narration at the multitrack playhead on supported browsers. Audio review includes a seekable waveform, quiet sections, and a bounded RMS/peak level suggestion.
 - [x] SRT and WebVTT import and export, caption fade/rise and estimated karaoke, keyword highlighting, and caption reading with installed local voices.
-- [ ] Integrated narration synthesis, voice effects, advanced noise/loudness processing, licensed catalogs, translation and verified word timings.
+- [x] Browser-supported on-device translation drafts with language-pack consent and authored per-word timing from supported WebVTT cues.
+- [ ] Integrated narration synthesis, voice transformation, advanced noise/loudness processing, licensed catalogs and speech-aligned word timing generation.
 
 ## 6 · Character experience
 

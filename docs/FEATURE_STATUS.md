@@ -25,6 +25,7 @@ This inventory distinguishes working entry points seen in the source from capabi
 - Studio's crew reflects real import, analysis and rendering progress, opens an independent sample cut, and can preview a finished video.
 - Silent multitrack cuts up to two minutes can use explicit frame timestamps in WebM on supported browsers. Mixed audio, MP4, and unsupported configurations use the existing real-time recorder when available.
 - Milo can draft from sampled reference color and scene intervals, and remember accepted mood and frame preferences by opt-in. The Social Media Kit creates independent copies for different aspect ratios and exports editable publishing notes and the current frame.
+- Optional visual tags use the existing local embedding model after download consent. Caption translation drafts use the installed browser Translator API when the selected language pair is supported. Supported WebVTT cue timestamps drive karaoke highlighting, and untimed words use an explicitly estimated animation.
 
 ## Partial implementations
 

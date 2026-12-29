@@ -54,6 +54,8 @@ The local audio scan derives a bounded peak envelope and RMS/peak gain suggestio
 
 The optional WebCodecs path paints each frame from the multitrack compositor at an explicit timeline timestamp and writes VP8 frames to a WebM container with indexed keyframe clusters. It bounds encoding queues, waits and encoded output, and closes frames and encoder handles. Audio cuts and unsupported exports use the real-time recorder. [WebCodecs specification](https://www.w3.org/TR/webcodecs/) · [WebM container guidelines](https://www.webmproject.org/docs/container/)
 
+Caption translation checks the local browser provider for the selected language pair before creation, bounds draft size, and preserves cue boundaries when applying new text. Editing or translating text drops the old word timing. WebVTT retains supplied timing for cues that assign a timestamp to each word.
+
 ## Preview performance and proxy storage
 
 The multitrack compositor maps each clip through `clip-source-time.mjs` before it resolves a source frame. Originally it sought a separate decoder for each active video clip on every new source time. Reverse seeks decoded earlier sections again, layered clips repeated the work, and a newer scrub still waited for an obsolete request. Studio now cancels superseded still-frame requests and resolves proxy frames before opening an original decoder. The same clip mapping still controls transforms, masks, keyframes and export.

@@ -207,6 +207,40 @@ test('recovers timeline, subtitle and mix edits after an interrupted write',asyn
   await expect(reopened.locator('#save-status')).toHaveText('Saved on this device.');
 });
 
+test('requires language download consent and applies a translated caption draft through undo history',async ({page}) => {
+  await page.addInitScript(() => {
+    window.translationRequests = 0;
+    Object.defineProperty(window,'Translator',{configurable:true,value:{
+      availability:async () => 'downloadable',
+      create:async () => {
+        window.translationRequests++;
+        return {translate:async () => 'नमस्ते दुनिया',destroy() {}};
+      }
+    }});
+  });
+  await studioProject(page,'Translate captions');
+  await page.locator('#caption-file').setInputFiles({name:'words.vtt',mimeType:'text/vtt',
+    buffer:Buffer.from('WEBVTT\n\n00:00.100 --> 00:01.500\nHello <00:00.700>world')});
+  const subtitle = page.getByLabel('Subtitle text',{exact:true});
+  await expect(subtitle).toHaveValue('Hello world');
+  await page.getByText('Translate captions locally',{exact:true}).click();
+  await page.getByRole('button',{name:'Check language pair'}).click();
+  const run = page.getByRole('button',{name:'Translate draft'});
+  await run.click();
+  await expect(page.locator('#translation-status')).toContainText('Allow');
+  expect(await page.evaluate(() => window.translationRequests)).toBe(0);
+  await page.getByRole('checkbox',{name:/Allow browser language-pack/}).check();
+  await run.click();
+  await expect(page.locator('#translation-preview')).toHaveText('नमस्ते दुनिया');
+  await expect(subtitle).toHaveValue('Hello world');
+  await page.getByRole('button',{name:'Apply translated captions'}).click();
+  await expect(subtitle).toHaveValue('नमस्ते दुनिया');
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(subtitle).toHaveValue('Hello world');
+  const backup = await readBackup(new Blob([(await downloadBackup(page)).bytes]));
+  expect(backup.project.captions[0].wordTiming).toEqual([.1,.7]);
+});
+
 test('encodes silent multitrack frames at explicit timestamps when VP8 WebCodecs is available',async ({page}) => {
   await studioProject(page,'Timestamp test');
   const supported = await page.evaluate(async () => {
@@ -224,6 +258,7 @@ test('encodes silent multitrack frames at explicit timestamps when VP8 WebCodecs
     await field.press('Tab');
   }
   await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await expect(page.getByRole('button',{name:/Blue still.png at 1.00 seconds/})).toBeVisible();
   await page.locator('#resolution').selectOption('480');
   await page.getByRole('combobox',{name:'Export timing'}).selectOption('timestamp');
   const {name,bytes} = await downloadFrom(page,'Download video');
@@ -323,6 +358,9 @@ test('analyzes a generated photo locally and applies a reversible focus crop',as
   });
   await page.locator('#media').setInputFiles({name:'Focus.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
   await page.getByRole('button',{name:'Add Focus.png to timeline',exact:true}).click();
+  await page.getByText('Search inside your footage',{exact:true}).click();
+  await page.getByRole('button',{name:'Suggest visual tags'}).click();
+  await expect(page.locator('#visual-status')).toContainText('Allow the local visual search model download');
   await page.getByText('Review footage quality',{exact:true}).click();
   await page.getByRole('button',{name:'Analyze source',exact:true}).click();
   await expect(page.locator('#analysis-status')).toHaveText('Analyzed 1 sampled frame.');
@@ -915,6 +953,13 @@ async function outputPixels(page,bytes,points,format = 'image/png',time = 0) {
       {type:format}));
     const isVideo = format.startsWith('video/');
     const visual = isVideo ? document.createElement('video') : new Image();
+    const webkit = isVideo && /AppleWebKit/.test(navigator.userAgent) && !/Chrom(?:e|ium)/.test(navigator.userAgent);
+    if (webkit) {
+      visual.className = 'multitrack-decoder';
+      visual.muted = true;
+      visual.playsInline = true;
+      document.body.append(visual);
+    }
     const ready = event => new Promise((resolve,reject) => {
       const timer = setTimeout(() => reject(new Error('Output did not decode in time.')),8000);
       visual.addEventListener(event,() => { clearTimeout(timer); resolve(); },{once:true});
@@ -928,6 +973,27 @@ async function outputPixels(page,bytes,points,format = 'image/png',time = 0) {
         const sought = ready('seeked');
         visual.currentTime = time;
         await sought;
+        if (webkit) {
+          // WebKit can complete a paused seek before the requested frame reaches Canvas.
+          const frame = visual.requestVideoFrameCallback && new Promise(resolve => {
+            let callback;
+            const finish = () => {
+              clearTimeout(timer);
+              visual.cancelVideoFrameCallback?.(callback);
+              resolve();
+            };
+            const next = (_,metadata) => {
+              if (Math.abs(metadata.mediaTime-time) < .15) finish();
+              else callback = visual.requestVideoFrameCallback(next);
+            };
+            const timer = setTimeout(finish,650);
+            callback = visual.requestVideoFrameCallback(next);
+          });
+          await visual.play();
+          if (frame) await frame;
+          else await ready('timeupdate');
+          visual.pause();
+        }
       }
       const canvas = document.createElement('canvas');
       canvas.width = visual.videoWidth || visual.width;
@@ -937,7 +1003,7 @@ async function outputPixels(page,bytes,points,format = 'image/png',time = 0) {
       return points.map(([x,y]) => Array.from(context.getImageData(canvas.width*x,canvas.height*y,1,1).data));
     } finally {
       visual.removeAttribute('src');
-      if (isVideo) visual.load();
+      if (isVideo) { visual.pause(); visual.load(); visual.remove(); }
       URL.revokeObjectURL(url);
     }
   },{data:bytes.toString('base64'),points,format,time});

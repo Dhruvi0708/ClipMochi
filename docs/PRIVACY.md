@@ -21,3 +21,5 @@ Guided Milo proposals and B-roll matching run locally. Chronological drafts read
 Editing preferences are opt-in. Only the preferred mood and frame are stored locally, and the profile can be deleted from Milo. Publishing copy and platform cuts stay local until the user chooses to share the exported files.
 
 Microphone recording starts after browser permission and stays in the current project. Caption reading selects only voices reported by the browser as installed locally. The Studio sample uses images drawn on the device and creates an independent local project.
+
+Caption translation checks the browser's on-device Translator API and asks for permission before downloading a language pack. Translation drafts remain in memory until accepted. [Chrome Translator documentation](https://developer.chrome.com/docs/ai/translator-api/)

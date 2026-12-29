@@ -82,3 +82,5 @@ A guided-planning scenario verifies storyboard reordering, confirmation, undo an
 The sample walkthrough opens a separate project, checks reduced motion, imports and re-exports WebVTT, backs up caption style, and verifies that the original project still opens. The generated WAV regression checks waveform, level suggestion, cut boundaries and undo. Native microphone permission and installed voices depend on the device.
 
 The timestamp-export case encodes two generated color shots, seeks the actual WebM to both timestamps, and checks decoded pixels. Chromium and Firefox passed locally. Windows WebKit skipped the case because its runtime lacked a VP8 WebCodecs encoder. The separate audio-export scenario verifies that the option falls back to real-time recording and retains an audio track.
+
+The translation test stubs the browser provider to verify the model-download consent, draft confirmation and undo flow across all engines. Unit tests cover round trips of authored WebVTT word timing. Language-pack and visual-model inference depends on installed browser capabilities and is outside these tests.

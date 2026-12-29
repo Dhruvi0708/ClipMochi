@@ -5,6 +5,26 @@ import {reviseCut} from '../../dist/cut-review.mjs';
 import {shotRate,sourceTime,animatedFraming} from '../../dist/shot-timing.mjs';
 import {transitionDuration} from '../../dist/shot-transitions.mjs';
 import {readCaptions,readSrt,subtitleFile,subtitleTiming} from '../../dist/subtitles.mjs';
+import {translatedCues} from '../../dist/caption-translation.mjs';
+
+it('round-trips supplied word timing and uses the time from the source cue',() => {
+  const {cues} = readCaptions('WEBVTT\n\n00:00.100 --> 00:01.500\nHello <00:00.700>world');
+  expect(cues).toEqual([{start:.1,end:1.5,text:'Hello world',wordTiming:[.1,.7]}]);
+  expect(subtitleTiming(cues,.6).suppliedWord).toBe(0);
+  expect(subtitleTiming(cues,.8).suppliedWord).toBe(1);
+  expect(subtitleFile(cues,'vtt',2).content).toContain('<00:00:00.700>world');
+  expect(subtitleFile(cues,'srt',2).content).not.toContain('<00:');
+});
+
+it('preserves cue boundaries through translation and drops obsolete word timings',async () => {
+  const cues = [{start:.1,end:1.5,text:'Hello world',wordTiming:[.1,.7]}];
+  const signal = new AbortController().signal;
+  expect(await translatedCues(cues,async text => text.toUpperCase(),signal)).toEqual([
+    {start:.1,end:1.5,text:'HELLO WORLD'}
+  ]);
+  await expect(translatedCues(cues,async () => '',signal)).rejects.toThrow(/empty/);
+  await expect(translatedCues(cues,async () => '',AbortSignal.abort())).rejects.toMatchObject({name:'AbortError'});
+});
 
 it('imports WebVTT cue IDs, labels and safe subtitle text',() => {
   const source = '\uFEFFWEBVTT demo\nKind: captions\n \nNOTE demo\nignored\n\nline-one\n' +

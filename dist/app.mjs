@@ -16,6 +16,7 @@ import {memorySequence} from './project/memory-sequence.mjs';
 import {connectStudioCrew,sampleMedia} from './studio-crew.mjs';
 import {connectSocialKit} from './social-kit.mjs';
 import {referenceStyle} from './project/reference-style.mjs';
+import {connectCaptionTranslation} from './caption-translation.mjs';
 import {connectShotTimeline} from './shot-timeline.mjs';
 import {appearanceControls,drawShotImage} from './shot-appearance.mjs';
 import {connectMediaDetails,findDuplicateMedia,mediaName} from './media-library.mjs';
@@ -235,6 +236,7 @@ function controls() {
   for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #subtitle-appearance input, #subtitle-appearance select, #version-form input, #version-form button, #saved-versions button, #story-notes input, #remove-narration, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
   milo.sync();
   social.sync();
+  captionTranslation.sync();
   for (const element of document.querySelectorAll('#emotion-curve input, #emotion-reset, #replacement-options button')) element.disabled = busy;
   byId('media-search').disabled = byId('media-folder-filter').disabled = busy || !media.length;
   visualSearch.controls(busy,media.length > 0);
@@ -436,7 +438,8 @@ async function analyze(file,folder) {
   }
 }
 const mediaSearch = byId('media-search');
-const visualSearch = connectVisualSearch({openVisual,seek,assets:() => media,onAdd:addMediaToTimeline,setBusy});
+const visualSearch = connectVisualSearch({openVisual,seek,releaseVisual,assets:() => media,
+  onAdd:addMediaToTimeline,onTags:renderLibrary,setBusy});
 const footageAnalyzer = createFootageAnalyzer({openVisual,seek,releaseVisual});
 const footageReview = connectFootageAnalysis({assets:() => media,analyzer:footageAnalyzer,
   stage:(phase,message,value) => crew.stage(phase,message,value)});
@@ -597,6 +600,14 @@ const social = connectSocialKit({
     } finally { setBusy(false); }
   },
   thumbnail:() => void exportThumbnail()
+});
+const captionTranslation = connectCaptionTranslation({
+  state:() => ({captions,busy}),
+  apply(results) {
+    captions = results;
+    renderSubtitles();
+    updateSubtitles();
+  }
 });
 const previewTransform = connectPreviewTransform({canvas:screen,selected:multitrackUI.selected,
   commit:multitrackUI.edit,onDraft:draft => {
@@ -810,13 +821,15 @@ function update() {
 }
 function renderLibrary() {
   footageReview.sync();
+  visualSearch.syncSources();
   const library = byId('library');
   library.replaceChildren();
   const query = mediaSearch.value.trim().toLowerCase();
   for (const item of media) {
     const label = mediaName(item);
     if (!mediaDetails.inFolder(item) ||
-      !(label.toLowerCase().includes(query) || item.file.name.toLowerCase().includes(query))) continue;
+      !(label.toLowerCase().includes(query) || item.file.name.toLowerCase().includes(query) ||
+        visualSearch.matchesTags(item.id,query))) continue;
     const row = document.createElement('li');
     const info = document.createElement('div');
     info.className = 'asset-info';
@@ -1193,6 +1206,7 @@ function renderSubtitles() {
         input.addEventListener('input',() => {
           cue.text = input.value;
           cue.generated = false;
+          delete cue.wordTiming;
           queueTextSave();
           requestFrame();
         });
@@ -1215,6 +1229,7 @@ function renderSubtitles() {
           }
           cue[key] = value;
           cue.generated = false;
+          delete cue.wordTiming;
           updateSubtitles();
         });
       }

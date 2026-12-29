@@ -17,14 +17,25 @@ function displayTime(seconds) {
   return Math.floor(tenths/600) + ':' + ((tenths%600)/10).toFixed(1).padStart(4,'0');
 }
 
-export function connectVisualSearch({openVisual,seek,assets,onAdd,setBusy}) {
+const tagGroups = [
+  ['indoors','outdoors'], ['water','buildings','trees'], ['food','a pet','a vehicle'],
+  ['people walking','people dancing','people talking']
+];
+
+export function connectVisualSearch({openVisual,seek,releaseVisual,assets,onAdd,onTags,setBusy}) {
   const form = document.getElementById('visual-search-form');
   const query = document.getElementById('visual-query');
   const submit = document.getElementById('visual-submit');
   const cancel = document.getElementById('visual-cancel');
   const status = document.getElementById('visual-status');
   const results = document.getElementById('visual-results');
+  const tagSource = document.getElementById('visual-tag-source');
+  const tagButton = document.getElementById('visual-tag');
+  const tagResults = document.getElementById('visual-tags');
   const index = new Map();
+  const tags = new Map();
+  const labels = new Map();
+  let tagSignature;
   const size = 224;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -43,6 +54,7 @@ export function connectVisualSearch({openVisual,seek,assets,onAdd,setBusy}) {
     const active = worker;
     return new Promise((resolve,reject) => {
       function finish(error,vector) {
+        clearTimeout(timer);
         signal.removeEventListener('abort',abort);
         active.onmessage = active.onerror = active.onmessageerror = null;
         if (error) {
@@ -54,6 +66,7 @@ export function connectVisualSearch({openVisual,seek,assets,onAdd,setBusy}) {
       }
       const abort = () => finish(signal.reason);
       const failed = () => finish(new Error('Visual search could not load or run. Check your connection and try again.'));
+      const timer = setTimeout(failed,120000);
       signal.addEventListener('abort',abort,{once:true});
       active.onmessage = ({data}) => data.error ? failed() : finish(null,data.vector);
       active.onerror = active.onmessageerror = failed;
@@ -69,7 +82,7 @@ export function connectVisualSearch({openVisual,seek,assets,onAdd,setBusy}) {
     if (index.has(item.id)) return index.get(item.id);
     const frames = [];
     try {
-      const visual = await openVisual(item.url,item.isPhoto);
+      const visual = await openVisual(item.url,item.isPhoto,signal);
       try {
         const width = item.isPhoto ? visual.naturalWidth : visual.videoWidth;
         const height = item.isPhoto ? visual.naturalHeight : visual.videoHeight;
@@ -78,7 +91,7 @@ export function connectVisualSearch({openVisual,seek,assets,onAdd,setBusy}) {
         const h = height*scale;
         for (const time of sampleTimes(item)) {
           signal.throwIfAborted();
-          if (!item.isPhoto) await seek(visual,time);
+          if (!item.isPhoto) await seek(visual,time,signal);
           signal.throwIfAborted();
           context.fillStyle = '#808080';
           context.fillRect(0,0,size,size);
@@ -89,10 +102,7 @@ export function connectVisualSearch({openVisual,seek,assets,onAdd,setBusy}) {
           });
         }
       } finally {
-        if (!item.isPhoto) {
-          visual.removeAttribute('src');
-          visual.load();
-        }
+        releaseVisual(visual);
       }
     } catch (error) {
       if (signal.aborted) throw error;
@@ -101,7 +111,10 @@ export function connectVisualSearch({openVisual,seek,assets,onAdd,setBusy}) {
       frame.vector = await encode({type:'frame',size,pixels:frame.pixels},signal,[frame.pixels]);
       delete frame.pixels;
     }
-    if (frames.length) index.set(item.id,frames);
+    if (frames.length) {
+      index.set(item.id,frames);
+      if (index.size > 64) index.delete(index.keys().next().value);
+    }
     return frames;
   }
 
@@ -177,6 +190,50 @@ export function connectVisualSearch({openVisual,seek,assets,onAdd,setBusy}) {
     status.textContent = 'Cancelling visual search…';
     cancel.disabled = true;
   });
+  addEventListener('pagehide',() => { job?.abort(); stopWorker(); });
+
+  function showTags() {
+    const estimates = tags.get(tagSource.value);
+    tagResults.textContent = estimates?.length ? 'Possible visual tags · '+estimates.join(', ') : '';
+  }
+  tagSource.addEventListener('change',showTags);
+  tagButton.addEventListener('click',async () => {
+    if (job || tagButton.disabled) return;
+    if (!document.getElementById('visual-model-consent').checked) {
+      status.textContent = 'Allow the local visual search model download before estimating tags.';
+      return;
+    }
+    const item = assets().find(asset => asset.id === tagSource.value);
+    if (!item) return;
+    job = new AbortController();
+    const {signal} = job;
+    setBusy(true);
+    status.textContent = 'Comparing sampled images with visual labels…';
+    try {
+      const frames = await framesFor(item,signal);
+      if (!frames.length) throw new Error('No readable frames were available for tagging.');
+      const selected = [];
+      for (const group of tagGroups) {
+        const scores = [];
+        for (const name of group) {
+          if (!labels.has(name)) labels.set(name,await encode({type:'query',query:'a photo of '+name},signal));
+          scores.push({name,score:Math.max(...frames.map(frame => similarity(frame.vector,labels.get(name))))});
+        }
+        scores.sort((a,b) => b.score-a.score);
+        if (scores[0].score >= .22 && scores[0].score-scores[1].score >= .025) selected.push(scores[0].name);
+      }
+      tags.set(item.id,selected);
+      showTags();
+      onTags();
+      status.textContent = selected.length ? 'Review the suggested tags. They are estimates from sampled frames.' :
+        'The model did not find a clear match among the available tags.';
+    } catch (error) {
+      status.textContent = signal.aborted ? 'Visual tagging cancelled.' : error.message;
+    } finally {
+      job = undefined;
+      setBusy(false);
+    }
+  });
 
   return {
     clearResults() {
@@ -185,18 +242,33 @@ export function connectVisualSearch({openVisual,seek,assets,onAdd,setBusy}) {
     },
     controls(busy,hasMedia) {
       query.disabled = submit.disabled = busy || !hasMedia;
+      tagSource.disabled = tagButton.disabled = busy || !hasMedia;
       cancel.hidden = !job;
       cancel.disabled = job?.signal.aborted ?? false;
       for (const button of results.querySelectorAll('button')) button.disabled = busy;
     },
     remove(id) {
       index.delete(id);
+      tags.delete(id);
       Array.from(results.children).find(row => row.dataset.asset === id)?.remove();
       if (!results.children.length && status.textContent.startsWith('Closest visual matches')) status.textContent = '';
     },
     updateName(item) {
       const row = Array.from(results.children).find(row => row.dataset.asset === item.id);
       if (row) setMatchName(row,item);
+    },
+    syncSources() {
+      const choices = assets().map(item => [item.id,mediaName(item)]);
+      const signature = JSON.stringify(choices);
+      if (signature === tagSignature) return;
+      tagSignature = signature;
+      const prior = tagSource.value;
+      tagSource.replaceChildren(...choices.map(([id,name]) => new Option(name,id)));
+      if (choices.some(([id]) => id === prior)) tagSource.value = prior;
+      showTags();
+    },
+    matchesTags(id,query) {
+      return tags.get(id)?.some(tag => tag.includes(query)) ?? false;
     }
   };
 }

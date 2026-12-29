@@ -57,7 +57,11 @@ export function validateImportedSnapshot(value) {
     }
   }
   if (captions != null && (!Array.isArray(captions) || !captions.every(cue =>
-    object(cue) && number(cue.start) && number(cue.end) && cue.start >= 0 && cue.end >= cue.start && string(cue.text)))) {
+    object(cue) && number(cue.start) && number(cue.end) && cue.start >= 0 && cue.end >= cue.start && string(cue.text) &&
+    (cue.wordTiming === undefined || Array.isArray(cue.wordTiming) && cue.wordTiming.length >= 2 &&
+      cue.wordTiming.length <= 300 && cue.wordTiming.length === cue.text.trim().split(/\s+/).length &&
+      cue.wordTiming[0] === cue.start && cue.wordTiming.every((time,index) =>
+        number(time) && time < cue.end && (!index || time > cue.wordTiming[index-1])))))) {
     throw new Error('The backup contains invalid subtitles.');
   }
   if ([music,narration].some(file => file != null && !(file instanceof File))) {
