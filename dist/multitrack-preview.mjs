@@ -75,14 +75,14 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
     if (hit) return {...sample,element:hit};
     let element = opened.get(clip.id);
     if (!element) {
-      element = await openVisual(asset.url,asset.isPhoto,signal);
+      element = await openVisual(asset.url,asset.isPhoto,signal,Boolean(resolution));
       if (signal.aborted) {
         releaseVisual(element);
         signal.throwIfAborted();
       }
       opened.set(clip.id,element);
     }
-    if (!asset.isPhoto) await seek(element,Math.min(Math.max(0,asset.duration-.001),sourceTime),signal);
+    if (!asset.isPhoto) await seek(element,Math.min(Math.max(0,asset.duration-.001),sourceTime),signal,Boolean(resolution));
     signal.throwIfAborted();
     if (resolution) {
       const concurrent = cache.get(key);

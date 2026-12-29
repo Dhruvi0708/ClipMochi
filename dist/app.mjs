@@ -271,7 +271,7 @@ function waitFor(element, event, action, signal) {
     try { action(); } catch (error) { finish(error); }
   });
 }
-async function openVisual(url, isPhoto, signal) {
+async function openVisual(url, isPhoto, signal, waitForPresentation = false) {
   signal?.throwIfAborted();
   if (isPhoto) {
     const image = new Image();
@@ -284,8 +284,8 @@ async function openVisual(url, isPhoto, signal) {
   video.muted = true;
   video.playsInline = true;
   video.preload = 'auto';
-  if (signal && webkitMedia) {
-    // WebKit needs a rendered element to present a paused frame after a seek.
+  if (signal && (webkitMedia || waitForPresentation)) {
+    // Keep a rendered element when the caller needs to observe a paused seek frame.
     video.className = 'multitrack-decoder';
     video.setAttribute('aria-hidden','true');
     document.body.append(video);
@@ -302,8 +302,11 @@ function presentedFrame(video,time) {
   let callback;
   let timer;
   let settle;
+  let released = false;
   const pending = new Promise(resolve => { settle = resolve; });
   const release = () => {
+    if (released) return;
+    released = true;
     clearTimeout(timer);
     if (callback !== undefined) video.cancelVideoFrameCallback?.(callback);
     settle();
@@ -314,15 +317,16 @@ function presentedFrame(video,time) {
   };
   if (video.requestVideoFrameCallback) callback = video.requestVideoFrameCallback(accept);
   return {wait() {
-    // A paused, offscreen WebKit video may not deliver a compositor callback.
-    timer = setTimeout(release,150);
+    // Some paused decoders do not deliver compositor callbacks.
+    if (!released) timer = setTimeout(release,150);
     return pending;
   },release};
 }
 
-async function seek(video, time, signal) {
+async function seek(video, time, signal, waitForPresentation = false) {
   if (!video.seeking && Math.abs(video.currentTime - time) < (signal ? .001 : .01)) return;
-  const frame = signal && webkitMedia ? presentedFrame(video,time) : undefined;
+  const frame = signal && (webkitMedia || waitForPresentation) && video.requestVideoFrameCallback ?
+    presentedFrame(video,time) : undefined;
   if (frame) signal.addEventListener('abort',frame.release,{once:true});
   try {
     await waitFor(video, 'seeked', () => { video.currentTime = time; },signal);
