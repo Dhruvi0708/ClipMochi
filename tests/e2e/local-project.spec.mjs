@@ -255,6 +255,15 @@ test('opens a separate crew sample and imports and exports WebVTT captions',asyn
   expect(saved.project.captions).toEqual([{start:.1,end:1.8,text:'Hello & welcome'}]);
   const exported = await downloadFrom(page,'Download VTT');
   expect(exported.bytes.toString('utf8')).toContain('Hello &amp; welcome');
+  await page.getByText('Social media kit',{exact:true}).click();
+  await page.getByRole('combobox',{name:'Platform format'}).selectOption('square');
+  await page.getByRole('button',{name:'Draft publishing copy'}).click();
+  await expect(page.getByLabel('Publishing description')).toHaveValue('Hello & welcome');
+  await page.getByRole('button',{name:'Create platform cut'}).click();
+  await page.getByRole('link',{name:'Open platform cut'}).click();
+  await expect(page.getByLabel('Project title',{exact:true})).toHaveValue(/Square post/);
+  await expect(page.locator('#ratio')).toHaveValue('square');
+  await expect(page.getByLabel('Subtitle text',{exact:true})).toHaveValue('Hello & welcome');
   await page.goto(original);
   await expect(page.getByLabel('Project title',{exact:true})).toHaveValue('Keep my project');
 });
@@ -267,6 +276,8 @@ test('confirms Milo storyboard and multitrack proposals and rejects locked edits
   await page.getByLabel('Film purpose').fill('Travel diary');
   await page.getByLabel('Audience',{exact:true}).fill('Family');
   await page.getByLabel('Target duration (s)',{exact:true}).fill('4');
+  await page.getByRole('combobox',{name:'Style reference (optional)',exact:true}).selectOption({label:'Ending.png'});
+  await page.getByRole('checkbox',{name:/Remember accepted mood/}).check();
   await page.getByRole('button',{name:'Draft storyboard'}).click();
   const board = page.getByRole('list',{name:'Proposed storyboard'});
   await expect(board.getByRole('listitem')).toHaveCount(2);
@@ -274,6 +285,9 @@ test('confirms Milo storyboard and multitrack proposals and rejects locked edits
   await expect(board.getByRole('listitem').first()).toContainText('Ending.png');
   await page.getByRole('button',{name:'Apply proposal',exact:true}).click();
   await expect(page.locator('#prompt')).toHaveValue(/Travel diary/);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('clipmochi:editing-preferences')).style)).toBe('memory');
+  await page.getByRole('button',{name:'Delete editing preferences'}).click();
+  expect(await page.evaluate(() => localStorage.getItem('clipmochi:editing-preferences'))).toBeNull();
   await page.getByRole('button',{name:'Open multitrack editor'}).click();
   const chip = page.getByRole('button',{name:/Ending.png at 0.00 seconds/});
   await chip.click();

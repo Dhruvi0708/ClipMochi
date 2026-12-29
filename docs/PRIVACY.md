@@ -18,4 +18,6 @@ Footage review transfers sampled pixels to a worker in the same browser. Quality
 
 Guided Milo proposals and B-roll matching run locally. Chronological drafts read JPEG date metadata only and label estimated ordering. Applied film direction becomes part of the project snapshot.
 
+Editing preferences are opt-in. Only the preferred mood and frame are stored locally, and the profile can be deleted from Milo. Publishing copy and platform cuts stay local until the user chooses to share the exported files.
+
 Microphone recording starts after browser permission and stays in the current project. Caption reading selects only voices reported by the browser as installed locally. The Studio sample uses images drawn on the device and creates an independent local project.

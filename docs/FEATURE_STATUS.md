@@ -24,6 +24,7 @@ This inventory distinguishes working entry points seen in the source from capabi
 - Multitrack recordings add narration at the playhead. Clip audio review shows a seekable waveform and an optional volume correction. Captions support WebVTT import, fade and rise, estimated karaoke highlighting for Latin text, and installed local voice previews.
 - Studio's crew reflects real import, analysis and rendering progress, opens an independent sample cut, and can preview a finished video.
 - Silent multitrack cuts up to two minutes can use explicit frame timestamps in WebM on supported browsers. Mixed audio, MP4, and unsupported configurations use the existing real-time recorder when available.
+- Milo can draft from sampled reference color and scene intervals, and remember accepted mood and frame preferences by opt-in. The Social Media Kit creates independent copies for different aspect ratios and exports editable publishing notes and the current frame.
 
 ## Partial implementations
 

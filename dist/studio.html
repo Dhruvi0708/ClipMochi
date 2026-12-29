@@ -76,7 +76,12 @@
     <label for="milo-duration">Target duration (s)</label><input id="milo-duration" type="number" min="1" max="600" value="30" required>
     <label for="milo-platform">Delivery frame</label><select id="milo-platform"><option value="wide">Landscape video</option><option value="tall">Vertical reel</option><option value="square">Square post</option></select>
     <label class="mix-check"><input id="milo-memory" type="checkbox"> Draft in capture order</label>
+    <label for="milo-reference">Style reference (optional)</label><select id="milo-reference"></select>
+    <label class="mix-check"><input id="milo-remember" type="checkbox"> Remember accepted mood and frame choices on this device</label>
+    <button type="button" id="milo-save-profile" class="button secondary small">Save current preferences</button>
+    <button type="button" id="milo-reset-profile" class="button secondary small">Delete editing preferences</button>
     <button type="submit" id="milo-create" class="button secondary small">Draft storyboard</button>
+    <button type="button" id="milo-cancel-planning" class="button secondary small" hidden>Cancel storyboard</button>
   </form>
   <form id="milo-conversation">
     <label for="milo-message">Ask Milo to edit</label><input id="milo-message" maxlength="160" placeholder="Try “split selected clip”" required>
@@ -90,6 +95,20 @@
     <button type="button" id="milo-apply" class="button primary small">Apply proposal</button>
     <button type="button" id="milo-discard" class="button secondary small">Discard proposal</button>
   </div>
+</details>
+<details class="visual-search" id="social-kit">
+  <summary>Social media kit</summary>
+  <label for="social-platform">Platform format</label><select id="social-platform"></select>
+  <label for="social-title">Publishing title</label><input id="social-title" maxlength="80">
+  <label for="social-description">Publishing description</label><textarea id="social-description" rows="2" maxlength="240"></textarea>
+  <div class="visual-actions">
+    <button type="button" id="social-draft" class="button secondary small">Draft publishing copy</button>
+    <button type="button" id="social-create" class="button secondary small">Create platform cut</button>
+    <button type="button" id="social-thumbnail" class="button secondary small">Download current thumbnail</button>
+    <button type="button" id="social-notes" class="button secondary small">Download publishing notes</button>
+  </div>
+  <p class="hint" id="social-status" role="status"></p>
+  <a id="social-open" class="button secondary small" hidden>Open platform cut</a>
 </details>
 <fieldset class="studio-settings">
   <legend>Audio mix</legend>

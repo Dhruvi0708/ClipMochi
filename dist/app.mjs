@@ -4,7 +4,7 @@ import {reviseCut,reviewCut} from './cut-review.mjs';
 import {storyCandidates,requestStory,orderStory} from './story-director.mjs';
 import {renderAudioMix} from './audio-export.mjs';
 import {readProject,saveProject,saveVersion,projectVersions,restoreVersion,readProjectVersion,
-  createAlternateProject,readProjectArchive,studioLink} from './projects-store.mjs';
+  createAlternateProject,createPlatformProject,readProjectArchive,studioLink} from './projects-store.mjs';
 import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,videoBitrate} from './export-settings.mjs';
 import {readCaptions,subtitleFile,subtitlesAt,subtitleTiming} from './subtitles.mjs';
 import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
@@ -14,6 +14,8 @@ import {connectMilo} from './milo-director.mjs';
 import {proposeMiloOperation,rankBroll} from './project/milo-operations.mjs';
 import {memorySequence} from './project/memory-sequence.mjs';
 import {connectStudioCrew,sampleMedia} from './studio-crew.mjs';
+import {connectSocialKit} from './social-kit.mjs';
+import {referenceStyle} from './project/reference-style.mjs';
 import {connectShotTimeline} from './shot-timeline.mjs';
 import {appearanceControls,drawShotImage} from './shot-appearance.mjs';
 import {connectMediaDetails,findDuplicateMedia,mediaName} from './media-library.mjs';
@@ -232,6 +234,7 @@ function controls() {
   byId('studio-sample').disabled = busy;
   for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #subtitle-appearance input, #subtitle-appearance select, #version-form input, #version-form button, #saved-versions button, #story-notes input, #remove-narration, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
   milo.sync();
+  social.sync();
   for (const element of document.querySelectorAll('#emotion-curve input, #emotion-reset, #replacement-options button')) element.disabled = busy;
   byId('media-search').disabled = byId('media-folder-filter').disabled = busy || !media.length;
   visualSearch.controls(busy,media.length > 0);
@@ -500,7 +503,7 @@ let transformDraft;
 const milo = connectMilo({
   state:() => ({busy,enabled:timeline?.enabled,media}),
   seek:setPlayhead,
-  async plan({purpose,audience,mood,duration,ratio,memory}) {
+  async plan({purpose,audience,mood,duration,ratio,memory,reference},signal) {
     if (timeline?.enabled || !media.length || !Number.isInteger(duration) || duration < 1 || duration > 600 ||
         !['memory','cinematic','energetic'].includes(mood) || !['wide','tall','square'].includes(ratio)) {
       throw new Error('Choose a valid film brief and open the sequential editor.');
@@ -511,8 +514,13 @@ const milo = connectMilo({
     const base = JSON.stringify(shots);
     const before = durationOfCut();
     const sources = [...media];
-    const chronology = memory ? await memorySequence(sources) : [];
-    let planned = roughPlan(sources,{prompt:duration+' seconds. '+direction,seconds:presets[mood].seconds,points:activeCurve()});
+    const chronology = memory ? await memorySequence(sources,signal) : [];
+    const source = sources.find(asset => asset.id === reference);
+    const measured = source ? referenceStyle(await footageAnalyzer.scan(source,signal)) : undefined;
+    signal.throwIfAborted();
+    let planned = roughPlan(sources,{prompt:duration+' seconds. '+direction,
+      seconds:measured?.pacing ?? presets[mood].seconds,points:activeCurve()});
+    if (measured) planned = planned.map(shot => ({...shot,brightness:measured.brightness,contrast:measured.contrast}));
     if (memory) {
       const positions = new Map(chronology.map(({asset,source,chapter},index) => [asset.id,{index,source,chapter}]));
       planned = planned.sort((a,b) => positions.get(a.id).index-positions.get(b.id).index).map(shot => {
@@ -520,7 +528,7 @@ const milo = connectMilo({
         return {...shot,decision:`Chapter ${chapter} · ${source}. Adjust the order if needed.`};
       });
     }
-    return {shots:planned,before,base,direction,mood,ratio,duration,memory};
+    return {shots:planned,before,base,direction,mood,ratio,duration,memory,reference:Boolean(measured)};
   },
   propose(message) {
     if (timeline?.enabled) {
@@ -574,6 +582,21 @@ const milo = connectMilo({
     byId('storyboard').open = true;
     update();
   }
+});
+const social = connectSocialKit({
+  state:() => ({busy,media,duration:durationOfCut(),title:byId('title').value,caption:captions.find(cue => cue.text.trim())?.text}),
+  async create(profile,title) {
+    setBusy(true);
+    try {
+      const snapshot = projectSnapshot();
+      if (!snapshot.shots.length && !snapshot.timeline?.enabled) {
+        snapshot.shots = roughPlan(media,{prompt:profile.seconds+' seconds',seconds:3,points:activeCurve()});
+      }
+      return studioLink(await createPlatformProject(snapshot,(title.slice(0,55)+' · '+profile.label).slice(0,80),
+        profile.ratio,profile.seconds));
+    } finally { setBusy(false); }
+  },
+  thumbnail:() => void exportThumbnail()
 });
 const previewTransform = connectPreviewTransform({canvas:screen,selected:multitrackUI.selected,
   commit:multitrackUI.edit,onDraft:draft => {

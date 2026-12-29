@@ -1,4 +1,5 @@
 import {mediaName} from './media-library.mjs';
+import {editingPreferences} from './project/editor-preferences.mjs';
 
 const sumLength = shots => shots.reduce((seconds,shot) => seconds+shot.length,0);
 
@@ -13,12 +14,25 @@ export function connectMilo({state,plan,propose,apply,seek}) {
   const accept = get('milo-apply');
   const reject = get('milo-discard');
   const preview = get('milo-source-preview');
+  const profile = editingPreferences();
+  const remember = get('milo-remember');
+  const mood = get('milo-mood');
+  const frame = get('milo-platform');
+  const reference = get('milo-reference');
+  const saved = profile.get();
+  const cancelPlanning = get('milo-cancel-planning');
+  remember.checked = saved.enabled;
+  if (saved.enabled && saved.style) mood.value = saved.style;
+  if (saved.enabled && saved.ratio) frame.value = saved.ratio;
   let draft;
   let generation = 0;
   let planning = false;
+  let planningController;
+  let referenceOptions;
 
   function clear() {
     generation++;
+    planningController?.abort();
     draft = undefined;
     result.hidden = true;
     board.replaceChildren();
@@ -74,9 +88,36 @@ export function connectMilo({state,plan,propose,apply,seek}) {
     guide.hidden = mode.value === 'pro' || enabled;
     conversation.hidden = mode.value !== 'copilot';
     get('milo-create').disabled = planning || busy || !media.length || enabled;
+    cancelPlanning.hidden = !planning;
     get('milo-send').disabled = busy;
     accept.disabled = busy;
+    get('milo-save-profile').disabled = busy || !remember.checked;
+    const choices = media.map(asset => [asset.id,mediaName(asset)]);
+    const signature = JSON.stringify(choices);
+    if (signature !== referenceOptions) {
+      referenceOptions = signature;
+      const prior = reference.value;
+      reference.replaceChildren(new Option('No reference',''),...choices.map(([id,name]) => new Option(name,id)));
+      if (choices.some(([id]) => id === prior)) reference.value = prior;
+    }
   }
+  remember.addEventListener('change',() => { profile.enable(remember.checked); sync(); });
+  cancelPlanning.addEventListener('click',() => {
+    clear();
+    response('Storyboard planning cancelled.');
+  });
+  get('milo-save-profile').addEventListener('click',() => {
+    profile.learn(mood.value,frame.value);
+    response('Editing preferences saved on this device.');
+  });
+  get('milo-reset-profile').addEventListener('click',() => {
+    profile.reset();
+    remember.checked = false;
+    mood.value = 'memory';
+    frame.value = 'wide';
+    sync();
+    response('Saved editing preferences deleted.');
+  });
   mode.addEventListener('change',() => {
     clear();
     sync();
@@ -90,19 +131,21 @@ export function connectMilo({state,plan,propose,apply,seek}) {
     clear();
     const request = generation;
     planning = true;
+    planningController = new AbortController();
     sync();
     try {
       const next = await plan({
         purpose:get('milo-purpose').value,audience:get('milo-audience').value,
-        mood:get('milo-mood').value,duration:get('milo-duration').valueAsNumber,
-        ratio:get('milo-platform').value,memory:get('milo-memory').checked
-      });
+        mood:mood.value,duration:get('milo-duration').valueAsNumber,ratio:frame.value,
+        memory:get('milo-memory').checked,reference:reference.value
+      },planningController.signal);
       if (request !== generation) return;
       draft = next;
       renderDraft();
-      response('Milo drafted this order from the footage in your library. Rearrange it before applying.');
+      response(next.reference ? 'Milo drafted an interpretation of the reference color and available pacing samples.' :
+        'Milo drafted this order from the footage in your library. Rearrange it before applying.');
     } catch (error) { if (request === generation) response(error.message); }
-    finally { planning = false; sync(); }
+    finally { planning = false; planningController = undefined; sync(); }
   });
   conversation.addEventListener('submit',event => {
     event.preventDefault();
@@ -122,6 +165,7 @@ export function connectMilo({state,plan,propose,apply,seek}) {
     if (!draft || state().busy) return;
     try {
       apply(draft);
+      if (draft.mood) profile.learn(draft.mood,draft.ratio);
       clear();
       response('Edit applied. Use Undo to restore the previous cut.');
     } catch (error) { response(error.message); }

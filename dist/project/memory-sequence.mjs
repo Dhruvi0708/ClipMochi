@@ -49,9 +49,10 @@ export function jpegCapture(bytes) {
   }
 }
 
-export async function memorySequence(media) {
+export async function memorySequence(media,signal) {
   const captures = [];
   for (const asset of media) {
+    signal?.throwIfAborted();
     const embedded = asset.isPhoto && (asset.file.type === 'image/jpeg' || /\.jpe?g$/i.test(asset.file.name)) ?
       jpegCapture(await asset.file.slice(0,128*1024).arrayBuffer()) : undefined;
     captures.push({asset,...(embedded ?? {time:asset.file.lastModified,source:'file modification estimate'})});

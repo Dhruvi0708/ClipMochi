@@ -28,8 +28,8 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 ## 4 · Creative intelligence
 
 - [x] Editable chronological drafts with JPEG capture metadata and labeled date estimates, plus caption-to-media B-roll suggestions.
-- [ ] Emotion Curve 2.0, opt-in editing preferences, reference-style analysis and semantic B-roll ranking.
-- [ ] Consent-based person grouping, editable titles and sequences, reusable presets, version branching and Social Media Kit.
+- [x] Opt-in local mood and frame preferences with editing and deletion, sampled reference color/pacing, and a Social Media Kit with independent aspect-ratio copies, publishing notes and current-frame thumbnails.
+- [ ] Emotion Curve 2.0, richer reference transition analysis, semantic B-roll, consent-based person grouping, automated intro and outro, and full version branching.
 
 ## 5 · Audio and captions
 

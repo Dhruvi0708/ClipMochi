@@ -48,6 +48,8 @@ Footage review captures bounded 64 × 36 readable frames and transfers pixel buf
 
 Milo's local command registry maps bounded phrases to explicit clip operations. The editor validates a proposed operation at preview time and again at confirmation. Storyboards use the existing sequential planner and save through shared edit history. Capture-order mode reads bounded JPEG EXIF headers and labels file modification time as an estimate. B-roll uses overlapping caption words and metadata for unused originals.
 
+Reference styling reuses the sampled source analysis to estimate brightness, contrast, and pacing when multiple scene intervals are found. The Social Media Kit writes a separate project with a chosen ratio and a target duration note, retaining the editing data and source assets in the copy.
+
 The local audio scan derives a bounded peak envelope and RMS/peak gain suggestion from the same windows used for quiet suggestions. Multitrack voice recording writes a clip and asset through one editor history update. Caption animations use cue-relative time in both compositors. Karaoke uses evenly distributed estimated word positions and leaves cue timing and subtitle files intact.
 
 The optional WebCodecs path paints each frame from the multitrack compositor at an explicit timeline timestamp and writes VP8 frames to a WebM container with indexed keyframe clusters. It bounds encoding queues, waits and encoded output, and closes frames and encoder handles. Audio cuts and unsupported exports use the real-time recorder. [WebCodecs specification](https://www.w3.org/TR/webcodecs/) · [WebM container guidelines](https://www.webmproject.org/docs/container/)
