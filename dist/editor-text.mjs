@@ -12,7 +12,11 @@ const titleFields = [
 ];
 const subtitleFields = [
   ...common,
-  ['background','Background','select','dark',[['dark','Dark box'],['outline','Text outline']]]
+  ['background','Background','select','dark',[['dark','Dark box'],['outline','Text outline']]],
+  ['animation','Subtitle animation','select','none',[['none','None'],['fade','Fade in'],['rise','Rise in'],
+    ['karaoke','Karaoke (estimated timing, Latin text)']]],
+  ['keywords','Highlight words (Latin text)','text',''],
+  ['accent','Highlight color','color','#ffcf71']
 ];
 const scales = {small:.8,medium:1,large:1.25};
 
@@ -31,6 +35,7 @@ export function textStyleControls(style,onChange,isTitle) {
       for (const [value,text] of options) input.add(new Option(text,value));
     } else {
       input.type = type;
+      if (key === 'keywords') input.maxLength = 160;
     }
     input.value = style?.[key] ?? initial;
     input.addEventListener('change',() => onChange(key,input.value));
@@ -73,7 +78,7 @@ function layoutSubtitles(context,text,style,width,height) {
 }
 
 let subtitleLayout;
-export function drawSubtitles(context,text,style) {
+export function drawSubtitles(context,text,style,timing) {
   if (!text) return;
   const {width,height} = context.canvas;
   if (subtitleLayout?.text !== text || subtitleLayout.style !== style ||
@@ -85,6 +90,9 @@ export function drawSubtitles(context,text,style) {
   const top = height*.94-lines.length*lineHeight;
   const margin = size*.36;
   context.save();
+  const progress = Math.min(1,Math.max(0,(timing?.elapsed ?? 0)/.24));
+  if (style.animation === 'rise' || style.animation === 'fade') context.globalAlpha *= progress;
+  if (style.animation === 'rise') context.translate(0,(1-progress)*size*.6);
   context.font = fontStyle(style,size);
   if (style.background !== 'outline') {
     context.fillStyle = '#1e172ce8';
@@ -95,10 +103,29 @@ export function drawSubtitles(context,text,style) {
   context.strokeStyle = '#18131f';
   context.lineWidth = Math.max(2,size*.14);
   context.lineJoin = 'round';
+  const keywords = new Set((typeof style.keywords === 'string' ? style.keywords : '').toLowerCase().split(/[,\s]+/).filter(Boolean));
+  const karaoke = style.animation === 'karaoke' && timing && /^[\x20-\x7e\n]*$/.test(text);
+  const activeWord = karaoke ? Math.floor(timing.fraction*(text.match(/\b[\w'-]+\b/g)?.length ?? 0)) : -1;
+  let wordIndex = 0;
   lines.forEach((line,index) => {
     const y = top+size+index*lineHeight;
     if (style.background === 'outline') context.strokeText(line,width/2,y,max);
     context.fillText(line,width/2,y,max);
+    if (!(keywords.size || karaoke) || !/^[\x20-\x7e]*$/.test(line)) return;
+    const measured = context.measureText(line).width;
+    const scale = measured > max ? max/measured : 1;
+    context.save();
+    context.translate((width-measured*scale)/2,y);
+    context.scale(scale,1);
+    context.textAlign = 'left';
+    context.fillStyle = style.accent ?? '#ffcf71';
+    for (const match of line.matchAll(/\b[\w'-]+\b/g)) {
+      if (keywords.has(match[0].toLowerCase()) || wordIndex === activeWord) {
+        context.fillText(match[0],context.measureText(line.slice(0,match.index)).width,0);
+      }
+      wordIndex++;
+    }
+    context.restore();
   });
   context.restore();
 }

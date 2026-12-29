@@ -255,3 +255,12 @@
 .pip-guide[data-axis="x"] { inset-block: 0; width: 1px; }
 .pip-guide[data-axis="y"] { inset-inline: 0; height: 1px; }
 .milo-source-preview :is(video,img) { display:block; max-width:100%; max-height:12rem; border-radius:.5rem; }
+.clip-waveform { display:block; width:min(100%,30rem); height:auto; background:#f1eafb; border-radius:.5rem; }
+.clip-waveform[hidden] { display:none; }
+.studio-crew { display:flex; align-items:center; flex-wrap:wrap; gap:.75rem; padding:1rem; margin-top:1.25rem; background:#f2eafa; border-radius:1rem; }
+.studio-crew img { object-fit:cover; border-radius:.65rem; }
+.studio-crew progress { display:block; width:min(100%,16rem); margin:.4rem 0; accent-color:var(--purple); }
+.studio-crew video { flex:1 1 100%; max-width:34rem; max-height:38vh; background:#29223b; border-radius:.65rem; }
+.studio-crew[data-phase]:not([data-phase="ready"]):not([data-phase="error"]) img { animation:bob 3s ease-in-out infinite; }
+.studio-crew[data-offscreen="true"] img { animation-play-state:paused !important; }
+@media(prefers-reduced-motion:reduce) { .studio-crew img { animation:none !important; } }

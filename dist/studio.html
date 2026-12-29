@@ -15,6 +15,16 @@
 <body class="studio-page">
 <header><div class="wrap header"><a class="brand" href="./"><span class="logo" aria-hidden="true">▶</span>Clip<span>Mochi</span></a><nav aria-label="Main navigation"><a href="./">Home</a><a class="button small secondary" id="project-list-link" href="projects.html">My projects</a></nav></div></header>
 <main class="wrap">
+<section id="studio-crew" class="studio-crew" aria-label="Mochi Crew" data-phase="ready">
+  <img src="mochi-crew.png" alt="" loading="lazy" width="84" height="58">
+  <div>
+    <p id="studio-crew-message" role="status">Add a few photos or videos to start making a film with Milo.</p>
+    <progress id="studio-crew-progress" aria-label="Current Studio task" max="1" hidden></progress>
+    <button id="studio-sample" type="button" class="button secondary small">Open a sample project</button>
+    <button id="studio-crew-reveal" type="button" class="button secondary small" hidden>Watch finished film</button>
+  </div>
+  <video id="studio-crew-film" controls playsinline preload="metadata" aria-label="Finished film preview" hidden></video>
+</section>
 <section class="section studio" id="studio"><div class="section-heading"><p class="overline">THE STUDIO</p><h2>Let’s make a film.</h2><p>Add your media, shape the timeline, and export your film.</p></div><div class="workspace">
 <div class="setup"><label for="title">Project title</label><input id="title" maxlength="80" value="My little film" disabled>
 <p class="hint" id="save-status" role="status"></p>
@@ -281,7 +291,7 @@
   <h3 id="caption-title">Subtitles</h3>
   <p class="hint">Set subtitle times in seconds from the start of the film.</p>
   <div class="speech-controls">
-    <div><label for="caption-language">Spoken language</label><select id="caption-language"><option value="auto">Detect automatically</option><option value="english">English</option><option value="hindi">Hindi</option></select></div>
+    <div><label for="caption-language">Spoken language</label><select id="caption-language"><option value="auto">Detect automatically</option><option value="english">English</option><option value="hindi">Hindi</option><option value="gujarati">Gujarati</option></select></div>
     <button class="button primary" id="auto-captions" type="button" disabled>Generate captions</button>
     <button class="button secondary" id="cancel-captions" type="button" hidden>Cancel</button>
   </div>
@@ -289,8 +299,10 @@
   <p id="speech-status" class="hint" role="status"></p>
   <div class="caption-actions">
     <button class="button secondary" id="add-caption" type="button" disabled>Add at playhead</button>
-    <button class="button secondary" id="import-captions" type="button">Import SRT</button>
-    <input id="caption-file" type="file" accept=".srt,application/x-subrip" hidden>
+    <button class="button secondary" id="import-captions" type="button">Import SRT or WebVTT</button>
+    <input id="caption-file" type="file" accept=".srt,.vtt,application/x-subrip,text/vtt" hidden>
+    <button class="button secondary" id="read-caption" type="button">Read caption aloud</button>
+    <button class="button secondary" id="stop-reading-caption" type="button" hidden>Stop reading</button>
   </div>
   <div id="subtitle-appearance"></div>
   <ol id="caption-list" aria-label="Timed subtitles"></ol>

@@ -3,7 +3,7 @@ import {mediaName} from './media-library.mjs';
 import {clipInspector,keyframeMarkers} from './clip-inspector.mjs';
 import {transitionKinds,transitionEasings,transitionDirections,transitionPairs} from './project/clip-transition.mjs';
 import {hasForwardAudio} from './project/clip-source-time.mjs';
-import {scanClipSilence} from './multitrack-audio.mjs';
+import {scanClipAudio} from './multitrack-audio.mjs';
 import {motionSuggestions} from './project/motion-assist.mjs';
 import {reviewCut} from './project/cut-review.mjs';
 
@@ -239,6 +239,22 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
     const message = element('p','Uses the audio level to estimate quiet sections. Preview a suggestion before removing it.','hint');
     message.setAttribute('role','status');
     const suggestions = element('ul');
+    const waveform = document.createElement('canvas');
+    waveform.width = 480;
+    waveform.height = 72;
+    waveform.className = 'clip-waveform';
+    waveform.hidden = true;
+    waveform.setAttribute('aria-label','Peak amplitude waveform');
+    waveform.addEventListener('click',event => {
+      const bounds = waveform.getBoundingClientRect();
+      seek(clip.start+Math.max(0,Math.min(1,(event.clientX-bounds.left)/bounds.width))*clip.length);
+    });
+    const play = fieldNumber(0);
+    play.type = 'range';
+    play.max = clip.length;
+    play.addEventListener('input',() => seek(clip.start+play.valueAsNumber));
+    const playLabel = namedField('Scrub clip audio',play);
+    playLabel.hidden = true;
     const asset = [...project.media,...project.audioAssets].find(item => item.id === clip.mediaId);
     const cancel = action('Cancel scan','Cancel quiet scan',() => quietScan?.abort());
     cancel.hidden = true;
@@ -247,10 +263,26 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
       quietScan = controller;
       analyze.disabled = true;
       cancel.hidden = false;
+      waveform.hidden = playLabel.hidden = true;
       suggestions.replaceChildren();
       message.textContent = 'Scanning source audio…';
       try {
-        const ranges = await scanClipSilence(asset,clip,controller.signal);
+        const {ranges,peaks,volume} = await scanClipAudio(asset,clip,controller.signal);
+        const context = waveform.getContext('2d');
+        context.clearRect(0,0,480,72);
+        context.fillStyle = '#7655bd';
+        for (const [index,peak] of peaks.entries()) {
+          const height = 1+peak*68;
+          context.fillRect(index*5,36-height/2,3,height);
+        }
+        waveform.hidden = playLabel.hidden = false;
+        if (volume !== undefined && !clip.keyframes?.volume?.length) {
+          const item = element('li',`Estimated level correction · ${volume}% of source. `);
+          item.append(action('Apply suggested volume','Apply suggested volume',() => edit({
+            type:'clip-transform',trackId:track.id,clipId:clip.id,values:{volume},local:0
+          })));
+          suggestions.append(item);
+        }
         message.textContent = ranges.length ?
           `Found ${ranges.length} quiet sections. Removal leaves the remaining clips in place.` :
           'No sustained quiet sections were found.';
@@ -271,7 +303,7 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
         cancel.hidden = true;
       }
     },busy || track.locked);
-    section.append(message,analyze,cancel,suggestions);
+    section.append(message,analyze,cancel,waveform,playLabel,suggestions);
     return section;
   }
 

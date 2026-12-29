@@ -48,6 +48,8 @@ Footage review captures bounded 64 × 36 readable frames and transfers pixel buf
 
 Milo's local command registry maps bounded phrases to explicit clip operations. The editor validates a proposed operation at preview time and again at confirmation. Storyboards use the existing sequential planner and save through shared edit history. Capture-order mode reads bounded JPEG EXIF headers and labels file modification time as an estimate. B-roll uses overlapping caption words and metadata for unused originals.
 
+The local audio scan derives a bounded peak envelope and RMS/peak gain suggestion from the same windows used for quiet suggestions. Multitrack voice recording writes a clip and asset through one editor history update. Caption animations use cue-relative time in both compositors. Karaoke uses evenly distributed estimated word positions and leaves cue timing and subtitle files intact.
+
 ## Preview performance and proxy storage
 
 The multitrack compositor maps each clip through `clip-source-time.mjs` before it resolves a source frame. Originally it sought a separate decoder for each active video clip on every new source time. Reverse seeks decoded earlier sections again, layered clips repeated the work, and a newer scrub still waited for an obsolete request. Studio now cancels superseded still-frame requests and resolves proxy frames before opening an original decoder. The same clip mapping still controls transforms, masks, keyframes and export.

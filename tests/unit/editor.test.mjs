@@ -4,7 +4,17 @@ import {fadeThroughBlack,renderDimensions,supportedFormats} from '../../dist/exp
 import {reviseCut} from '../../dist/cut-review.mjs';
 import {shotRate,sourceTime,animatedFraming} from '../../dist/shot-timing.mjs';
 import {transitionDuration} from '../../dist/shot-transitions.mjs';
-import {readSrt,subtitleFile} from '../../dist/subtitles.mjs';
+import {readCaptions,readSrt,subtitleFile,subtitleTiming} from '../../dist/subtitles.mjs';
+
+it('imports WebVTT cue IDs, labels and safe subtitle text',() => {
+  const source = '\uFEFFWEBVTT demo\nKind: captions\n \nNOTE demo\nignored\n\nline-one\n' +
+    '00:00.250 --> 00:02.250 align:start\n<v Milo>Hi &amp; welcome &lt;back&gt;</v>\n';
+  const {cues,skipped} = readCaptions(source);
+  expect(skipped).toBe(0);
+  expect(cues).toEqual([{start:.25,end:2.25,text:'Hi & welcome <back>'}]);
+  expect(subtitleTiming(cues,1.25)).toEqual({elapsed:1,fraction:.5});
+  expect(subtitleTiming(cues,2.25)).toBeUndefined();
+});
 
 it('uses correct source time and continuous photo framing when splitting',() => {
   expect(shotRate({})).toBe(1);

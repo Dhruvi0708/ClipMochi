@@ -2,7 +2,7 @@ const windowSeconds = .025;
 const minimumRange = .4;
 const edgePadding = .08;
 
-export async function quietAudioRanges(buffer,{sourceStart,length,rate,signal,threshold = -48}) {
+export async function profileClipAudio(buffer,{sourceStart,length,rate,signal,threshold = -48}) {
   const {sampleRate,numberOfChannels} = buffer;
   const channels = Array.from({length:numberOfChannels},(_,index) => buffer.getChannelData(index));
   const first = Math.floor(sourceStart*sampleRate);
@@ -11,6 +11,9 @@ export async function quietAudioRanges(buffer,{sourceStart,length,rate,signal,th
   const maxPower = 10**(threshold/10);
   const timeAt = sample => (sample-first)/(sampleRate*rate);
   const ranges = [];
+  const peaks = new Float32Array(96);
+  let totalEnergy = 0;
+  let peak = 0;
   let quietStart;
   function close(at) {
     if (quietStart === undefined) return;
@@ -25,19 +28,26 @@ export async function quietAudioRanges(buffer,{sourceStart,length,rate,signal,th
       if (window) await new Promise(resolve => setTimeout(resolve,0));
     }
     const limit = Math.min(end,offset+step);
-    let quiet = true;
+    let windowEnergy = 0, windowPeak = 0;
     for (const samples of channels) {
       let energy = 0;
-      for (let index = offset; index < limit; index++) energy += samples[index]**2;
-      if (energy/(limit-offset) > maxPower) {
-        quiet = false;
-        break;
+      for (let index = offset; index < limit; index++) {
+        const value = samples[index];
+        energy += value*value;
+        windowPeak = Math.max(windowPeak,Math.abs(value));
       }
+      windowEnergy = Math.max(windowEnergy,energy);
     }
-    if (quiet) quietStart ??= offset;
+    totalEnergy += windowEnergy;
+    peak = Math.max(peak,windowPeak);
+    const bin = Math.min(peaks.length-1,Math.floor(peaks.length*timeAt(offset)/length));
+    peaks[bin] = Math.max(peaks[bin],windowPeak);
+    if (windowEnergy/(limit-offset) <= maxPower) quietStart ??= offset;
     else close(offset);
   }
   close(end);
   signal?.throwIfAborted();
-  return ranges;
+  const rms = Math.sqrt(totalEnergy/Math.max(1,end-first));
+  const volume = rms > .004 ? Math.max(1,Math.round(100*Math.min(2,.1/rms,.95/peak))) : undefined;
+  return {ranges,peaks,volume,rms,peak};
 }

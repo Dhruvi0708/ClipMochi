@@ -32,12 +32,14 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 
 ## 5 · Audio and captions
 
-- [ ] Per-scene narration, waveform editing, loudness and noise tools, licensed audio, speech and optional voice processing.
-- [ ] Translation, verified word timings, karaoke and animated captions, presets and subtitle import.
+- [x] Record additional narration at the multitrack playhead on supported browsers. Audio review includes a seekable waveform, quiet sections, and a bounded RMS/peak level suggestion.
+- [x] SRT and WebVTT import and export, caption fade/rise and estimated karaoke, keyword highlighting, and caption reading with installed local voices.
+- [ ] Integrated narration synthesis, voice effects, advanced noise/loudness processing, licensed catalogs, translation and verified word timings.
 
 ## 6 · Character experience
 
-- [ ] Character-led onboarding, actual processing reactions, contextual tutorials, sample project and finished-film reveal.
+- [x] Studio crew reactions driven by imports, analysis, story planning, music, captions and video rendering. Independent generated sample project, basic walkthrough and completed film preview.
+- [ ] More contextual lessons and richer character choreography.
 
 ## 7 · Verification
 

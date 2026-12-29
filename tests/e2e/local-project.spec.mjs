@@ -207,6 +207,29 @@ test('recovers timeline, subtitle and mix edits after an interrupted write',asyn
   await expect(reopened.locator('#save-status')).toHaveText('Saved on this device.');
 });
 
+test('opens a separate crew sample and imports and exports WebVTT captions',async ({page}) => {
+  await studioProject(page,'Keep my project');
+  const original = page.url();
+  await page.getByRole('button',{name:'Open a sample project'}).click();
+  await expect(page.getByLabel('Project title',{exact:true})).toHaveValue('A day with the Mochi Crew');
+  expect(page.url()).not.toBe(original);
+  await expect(page.getByRole('list',{name:'Imported media'}).getByRole('listitem')).toHaveCount(3);
+  const motion = await page.locator('#studio-crew img').evaluate(image => getComputedStyle(image).animationName);
+  expect(motion).toBe('none');
+  const vtt = 'WEBVTT\n\ncaption-one\n00:00.100 --> 00:01.800\nHello &amp; welcome\n';
+  await page.locator('#caption-file').setInputFiles({name:'sample.vtt',mimeType:'text/vtt',buffer:Buffer.from(vtt)});
+  await expect(page.getByLabel('Subtitle text',{exact:true})).toHaveValue('Hello & welcome');
+  await page.getByText('Subtitle style',{exact:true}).click();
+  await page.getByRole('combobox',{name:'Subtitle animation'}).selectOption('karaoke');
+  const saved = await readBackup(new Blob([(await downloadBackup(page)).bytes]));
+  expect(saved.project.subtitleStyle.animation).toBe('karaoke');
+  expect(saved.project.captions).toEqual([{start:.1,end:1.8,text:'Hello & welcome'}]);
+  const exported = await downloadFrom(page,'Download VTT');
+  expect(exported.bytes.toString('utf8')).toContain('Hello &amp; welcome');
+  await page.goto(original);
+  await expect(page.getByLabel('Project title',{exact:true})).toHaveValue('Keep my project');
+});
+
 test('confirms Milo storyboard and multitrack proposals and rejects locked edits',async ({page}) => {
   await studioProject(page,'Milo review');
   await addPhoto(page,'Opening.png','#ff8888');
@@ -530,6 +553,8 @@ test('suggests a quiet range and removes it as one undoable edit',async ({page})
   await clips.first().click();
   await page.getByText('Find quiet sections',{exact:true}).click();
   await page.getByRole('button',{name:'Scan clip audio'}).click();
+  await expect(page.locator('.clip-waveform')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Apply suggested volume'})).toBeVisible();
   await page.getByRole('button',{name:/Seek to quiet section/}).click();
   await expect(page.locator('#scrub')).toHaveValue('0.58');
   await page.getByRole('button',{name:/Remove quiet section/}).click();

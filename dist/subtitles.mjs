@@ -7,17 +7,22 @@ function seconds(value) {
     Number(match[3]) + Number(match[4].padEnd(3,'0'))/1000;
 }
 
-export function readSrt(source) {
+function readCueBlocks(source,web) {
   const cues = [];
   let skipped = 0;
   for (const block of source.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').trim().split(/\n[ \t]*\n+/)) {
     if (!block.trim()) continue;
     const lines = block.split('\n');
-    if (/^\s*\d+\s*$/.test(lines[0])) lines.shift();
+    if (web && /^(?:NOTE(?:\s|$)|STYLE\s*$|REGION\s*$)/.test(lines[0])) continue;
+    if (web ? !lines[0].includes('-->') && lines[1]?.includes('-->') : /^\s*\d+\s*$/.test(lines[0])) lines.shift();
     const timing = lines.shift()?.trim().match(/^(\S+)\s+-->\s+(\S+)(?:\s.*)?$/);
     const start = timing ? seconds(timing[1]) : NaN;
     const end = timing ? seconds(timing[2]) : NaN;
-    const text = lines.join('\n').replace(/<\/?(?:b|i|u)>/gi,'').trim();
+    let text = lines.join('\n').replace(/<\/?(?:b|i|u)>/gi,'').trim();
+    if (web) {
+      const entities = {'&amp;':'&','&lt;':'<','&gt;':'>','&nbsp;':' ','&lrm;':'\u200e','&rlm;':'\u200f'};
+      text = text.replace(/<[^>]*>/g,'').replace(/&(?:amp|lt|gt|nbsp|lrm|rlm);/g,key => entities[key]).trim();
+    }
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || !text) {
       skipped++;
       continue;
@@ -25,6 +30,28 @@ export function readSrt(source) {
     cues.push({start,end,text});
   }
   return {cues:cues.sort((a,b) => a.start-b.start),skipped};
+}
+
+export function readSrt(source) {
+  return readCueBlocks(source,false);
+}
+
+export function readCaptions(source) {
+  const clean = source.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+  if (!/^WEBVTT(?:[ \t][^\n]*)?\n/.test(clean)) return readSrt(clean);
+  const header = clean.match(/\n[ \t]*\n/);
+  return !header ? {cues:[],skipped:0} : readCueBlocks(clean.slice(header.index+header[0].length),true);
+}
+
+export function subtitleTiming(cues,time) {
+  let start = Infinity, end = 0;
+  for (const cue of cues) {
+    if (cue.start <= time && time < cue.end && cue.text.trim()) {
+      start = Math.min(start,cue.start);
+      end = Math.max(end,cue.end);
+    }
+  }
+  return start === Infinity ? undefined : {elapsed:time-start,fraction:(time-start)/(end-start)};
 }
 
 function clock(time,separator) {

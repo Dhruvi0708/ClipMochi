@@ -78,3 +78,5 @@ The browser regression also adds an animated two-photo collage to the cut and un
 Footage analysis tests measure synthetic image patterns and known translations. A browser regression analyzes a generated photo through the actual worker, applies a cut-review exposure suggestion and a focus estimate, and checks portable backup and undo behavior.
 
 A guided-planning scenario verifies storyboard reordering, confirmation, undo and locked-track rejection. Unit coverage exercises safe command recognition, source matching and JPEG date metadata. On the local Windows machine, a Node-only synthetic microbenchmark across 12 trials measured a 5.35 ms p95 for 32 analysis frames and a 31.56 ms p95 for primary grading of a 720p pixel buffer. These measurements exclude browser decoding, Canvas transfers and presentation.
+
+The sample walkthrough opens a separate project, checks reduced motion, imports and re-exports WebVTT, backs up caption style, and verifies that the original project still opens. The generated WAV regression checks waveform, level suggestion, cut boundaries and undo. Native microphone permission and installed voices depend on the device.

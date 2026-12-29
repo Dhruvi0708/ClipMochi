@@ -21,13 +21,15 @@ This inventory distinguishes working entry points seen in the source from capabi
 - The clip inspector offers measured photo enhancement, solid-color background keying and estimated quiet-range cuts on supported audio. Animated photo collages create editable keyframes on overlay tracks. Focused clips support boundary seeking, trim-to-playhead, and finer movement shortcuts.
 - Local footage review estimates brightness, softness, global motion and scene changes from bounded samples. It can compare analyzed source fingerprints and feed cut-review suggestions. Short clips support sampled camera-motion stabilization, and source-time focus estimates can reframe photo and video layers.
 - Milo Film Director adds guided local storyboards, editable order, source previews, confirmed timeline commands, and an optional capture-order draft. In Co-Pilot, “suggest B-roll” matches the current caption to unused sources by name and notes.
+- Multitrack recordings add narration at the playhead. Clip audio review shows a seekable waveform and an optional volume correction. Captions support WebVTT import, fade and rise, estimated karaoke highlighting for Latin text, and installed local voice previews.
+- Studio's crew reflects real import, analysis and rendering progress, opens an independent sample cut, and can preview a finished video.
 
 ## Partial implementations
 
 - Scene and highlight analysis uses sampled frames and basic brightness, detail and frame-change metrics. Visual search uses image and text embeddings. Story planning ranks available metadata and clip descriptions. The editor has no general activity tagging, shake estimation or full quality audit.
 - Milo supports guided story planning, confirmed proposals and a limited registry of edit commands. Persistent conversation, rendered proposal comparisons and provider integration remain open.
 - Saved versions preserve project snapshots. Per-session edit history has a 30-step limit. A newly added file needs an IndexedDB commit before it can be recovered after an interruption.
-- The homepage uses the animated crew. Production stages have status text and some cancellation controls. A character-driven processing and celebration sequence remains open.
+- The homepage and Studio use the animated crew. More contextual lessons and richer character choreography remain open.
 - Multitrack video is recorded in real time. The browser can drop late frames, and available formats and audio decoding depend on its codec support. Reversed and ramped video clips mute their source audio. Independent music and narration remain available. Sequential mode provides transitions, rough-cut tools and speech transcription. Deterministic video encoding and advanced multitrack transitions are planned.
 
 ## Planned

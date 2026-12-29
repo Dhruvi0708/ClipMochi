@@ -21,7 +21,7 @@ function runWorker(samples,signal) {
   });
 }
 
-export function connectFootageAnalysis({assets,analyzer}) {
+export function connectFootageAnalysis({assets,analyzer,stage}) {
   const panel = document.getElementById('footage-analysis');
   const source = document.getElementById('analysis-source');
   const status = document.getElementById('analysis-status');
@@ -59,9 +59,13 @@ export function connectFootageAnalysis({assets,analyzer}) {
     progress.hidden = cancel.hidden = false;
     progress.value = 0;
     status.textContent = 'Sampling source frames…';
+    stage?.('analysis','Milo is measuring image samples.',0);
     results.replaceChildren();
     try {
-      const analysis = await analyzer.scan(media,signal,(done,total) => { progress.value = done/total; });
+      const analysis = await analyzer.scan(media,signal,(done,total) => {
+        progress.value = done/total;
+        stage?.('analysis','Milo is measuring image samples.',done/total);
+      });
       signal.throwIfAborted();
       const {frames,scenes,highlight,hash} = analysis;
       const similar = analyzer.similar(media,assets(),hash);
@@ -84,8 +88,10 @@ export function connectFootageAnalysis({assets,analyzer}) {
         results.append(item);
       }
       status.textContent = `Analyzed ${frames.length} sampled ${frames.length === 1 ? 'frame' : 'frames'}.`;
+      stage?.('ready','Footage estimates are ready in the review panel.');
     } catch (error) {
       status.textContent = signal.aborted ? 'Analysis cancelled.' : error.message;
+      stage?.('error','Footage analysis stopped. You can run it again.');
     } finally {
       controller = undefined;
       source.disabled = false;

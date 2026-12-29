@@ -6,13 +6,14 @@ import {renderAudioMix} from './audio-export.mjs';
 import {readProject,saveProject,saveVersion,projectVersions,restoreVersion,readProjectVersion,
   createAlternateProject,readProjectArchive,studioLink} from './projects-store.mjs';
 import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,videoBitrate} from './export-settings.mjs';
-import {readSrt,subtitleFile,subtitlesAt} from './subtitles.mjs';
+import {readCaptions,subtitleFile,subtitlesAt,subtitleTiming} from './subtitles.mjs';
 import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
 import {connectVisualSearch} from './visual-search.mjs';
 import {connectFootageAnalysis,createFootageAnalyzer} from './footage-analysis.mjs';
 import {connectMilo} from './milo-director.mjs';
 import {proposeMiloOperation,rankBroll} from './project/milo-operations.mjs';
 import {memorySequence} from './project/memory-sequence.mjs';
+import {connectStudioCrew,sampleMedia} from './studio-crew.mjs';
 import {connectShotTimeline} from './shot-timeline.mjs';
 import {appearanceControls,drawShotImage} from './shot-appearance.mjs';
 import {connectMediaDetails,findDuplicateMedia,mediaName} from './media-library.mjs';
@@ -85,6 +86,7 @@ let archivedProject = false;
 let committedProject;
 let saveSequence = 0;
 const status = message => { byId('status').textContent = message; };
+const crew = connectStudioCrew();
 const fields = ['title', 'prompt', 'style', 'ratio'];
 const outputFields = ['clip-volume','music-volume','transition','resolution','frame-rate','video-format','video-quality','narration-volume','narration-start'];
 const curve = connectEmotionCurve(save);
@@ -205,6 +207,7 @@ function controls() {
   byId('save-srt').disabled = busy || !hasSubtitles;
   byId('save-vtt').disabled = busy || !hasSubtitles;
   byId('import-captions').disabled = busy;
+  byId('read-caption').disabled = busy || !globalThis.speechSynthesis || !hasSubtitles;
   byId('caption-language').disabled = busy;
   const hasSourceAudio = shots.some(shotHasAudio);
   byId('auto-captions').disabled = busy || advanced || !hasSourceAudio;
@@ -225,6 +228,7 @@ function controls() {
     !shots.length || !(usableMusic || usableClipAudio || usableVoice));
   byId('record-voice').disabled = busy || !voiceFormat || !navigator.mediaDevices?.getUserMedia || playhead >= duration;
   byId('stop-voice').hidden = voiceRecorder?.state !== 'recording';
+  byId('studio-sample').disabled = busy;
   for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #subtitle-appearance input, #subtitle-appearance select, #version-form input, #version-form button, #saved-versions button, #story-notes input, #remove-narration, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
   milo.sync();
   for (const element of document.querySelectorAll('#emotion-curve input, #emotion-reset, #replacement-options button')) element.disabled = busy;
@@ -430,7 +434,8 @@ async function analyze(file,folder) {
 const mediaSearch = byId('media-search');
 const visualSearch = connectVisualSearch({openVisual,seek,assets:() => media,onAdd:addMediaToTimeline,setBusy});
 const footageAnalyzer = createFootageAnalyzer({openVisual,seek,releaseVisual});
-const footageReview = connectFootageAnalysis({assets:() => media,analyzer:footageAnalyzer});
+const footageReview = connectFootageAnalysis({assets:() => media,analyzer:footageAnalyzer,
+  stage:(phase,message,value) => crew.stage(phase,message,value)});
 const shotTimeline = connectShotTimeline({seek:seekShot,reorder:moveShot});
 const multitrackUI = connectMultitrack({
   state:() => ({timeline,project:{media,audioAssets},captions,playhead,busy}),
@@ -655,7 +660,8 @@ async function importFiles(files) {
   const duplicates = [];
   let added = 0;
   try {
-    for (const file of files) {
+    for (const [index,file] of files.entries()) {
+      crew.stage('media',`Milo is checking source ${index+1} of ${files.length}.`,index/files.length);
       status('Milo is checking ' + file.name + '…');
       try {
         const existing = await findDuplicateMedia(file,media);
@@ -676,6 +682,8 @@ async function importFiles(files) {
       failed.length ? 'Could not open ' + failed.join(', ') + '.' : ''
     ].filter(Boolean).join(' '));
     if (added) save();
+    crew.stage(added ? 'ready' : failed.length ? 'error' : 'ready',
+      added ? 'Sources are ready. Add them to the timeline or ask Milo for a storyboard.' : 'Review the import message and try again if needed.');
   } finally {
     render();
     setBusy(false);
@@ -1089,6 +1097,7 @@ async function generateStory() {
   proposedStory = undefined;
   renderProposal();
   setBusy(true);
+  crew.stage('story','Milo is planning an order for the footage.');
   try {
     const direction = byId('prompt').value.trim().slice(0,800) || 'Create a clear story with a beginning, middle, and ending.';
     const style = byId('style').selectedOptions[0].textContent;
@@ -1098,8 +1107,10 @@ async function generateStory() {
     proposedStory = orderStory(candidates,scores,storyLength(),media.filter(asset => asset.pinned).map(asset => asset.id));
     renderProposal();
     report('Review Milo’s proposed order before applying it.');
+    crew.stage('ready','Milo has a proposed story order to review.');
   } catch (error) {
     report(storyPlanning.signal.aborted ? 'Story planning cancelled.' : error.message);
+    crew.stage('error','Story planning stopped. You can restart it or arrange the footage by hand.');
   } finally {
     storyPlanning = undefined;
     setBusy(false);
@@ -1204,14 +1215,18 @@ async function importSubtitles(file) {
   if (!file || busy) return;
   setBusy(true);
   try {
-    const {cues,skipped} = readSrt(await file.text());
+    if (file.size > 2*1024*1024) {
+      status('Choose an SRT or WebVTT file under 2 MiB.');
+      return;
+    }
+    const {cues,skipped} = readCaptions(await file.text());
     if (cues.length) {
       captions = [...captions,...cues].sort((a,b) => a.start-b.start);
       renderSubtitles();
       save();
     }
     status(cues.length ? 'Imported ' + cues.length + (cues.length === 1 ? ' subtitle' : ' subtitles') +
-      (skipped ? ' (' + skipped + ' invalid entries skipped).' : '.') : 'This file has no readable SRT subtitles.');
+      (skipped ? ' (' + skipped + ' invalid entries skipped).' : '.') : 'This file has no readable SRT or WebVTT subtitles.');
   } catch {
     status('Could not read the subtitle file.');
   } finally {
@@ -1227,6 +1242,7 @@ async function generateCaptions() {
   const {signal} = transcription;
   const language = byId('caption-language').value;
   setBusy(true);
+  crew.stage('captions','The crew is listening for speech.');
   try {
     const {audio,duration,skipped} = await collectSpeech(shots,media,signal,progress);
     signal.throwIfAborted();
@@ -1250,6 +1266,7 @@ async function generateCaptions() {
   } catch (error) {
     progress(signal.aborted ? 'Caption generation cancelled.' : error.message || 'Caption generation failed. Try again.');
   } finally {
+    crew.stage('ready','Review caption timing in the subtitle list.');
     transcription = undefined;
     setBusy(false);
     requestFrame();
@@ -1276,7 +1293,7 @@ function paint(visual,shot,offset,preset,time,{target = context,opacity = 1,outg
   overlayOutgoing(target,outgoing,transition,progress);
   const subtitle = showSubtitles ? subtitlesAt(captions,time) : '';
   drawTitle(target,shot,offset,Boolean(subtitle),opacity);
-  drawSubtitles(target,subtitle,subtitleStyle);
+  drawSubtitles(target,subtitle,subtitleStyle,subtitle && subtitleStyle.animation ? subtitleTiming(captions,time) : undefined);
 }
 
 function sourceFrame(shot,offset,item) {
@@ -1478,6 +1495,7 @@ async function playMultitrack(record) {
   cancelPlayback = () => controller.abort(new DOMException('Multitrack operation cancelled.','AbortError'));
   document.addEventListener('visibilitychange',cancelWhenHidden);
   setBusy(true);
+  if (record) crew.stage('export','The crew is preparing your film.');
   byId('stop-render').hidden = false;
   byId('stop-render').textContent = record ? 'Cancel export' : 'Stop preview';
   byId('download').hidden = true;
@@ -1517,6 +1535,7 @@ async function playMultitrack(record) {
       if (record && previousPercent !== percent) {
         previousPercent = percent;
         status('Rendering multitrack video · ' + percent + '%');
+        crew.stage('export','The crew is rendering your film.',percent/100);
       }
     };
     const paint = async (time,abortSignal) => {
@@ -1536,6 +1555,7 @@ async function playMultitrack(record) {
     }
   } catch (error) {
     status(error.message || 'Could not play or render the multitrack cut.');
+    if (record) crew.stage('error','Rendering stopped. Review the export message and try again.');
   } finally {
     controller.abort();
     renderer.clear();
@@ -1569,6 +1589,7 @@ async function playSequence(record,retryFormat) {
     return;
   }
   setBusy(true);
+  if (record) crew.stage('export','The crew is preparing your film.');
   byId('download').hidden = true;
   if (downloadUrl) URL.revokeObjectURL(downloadUrl);
   let cancelled = false;
@@ -1711,18 +1732,14 @@ async function playSequence(record,retryFormat) {
     })]);
     if (cancelled) {
       status(pausedForVisibility ? 'Export stopped because the tab was hidden. Keep the studio visible while rendering.' : 'Playback stopped.');
+      if (record) crew.stage('error','Rendering stopped. You can start a new export.');
     } else if (record && !file?.size) {
       if (choice === 'auto' && !retryFormat) {
         fallbackFormat = [...availableFormats.keys()].find(candidate => candidate !== format);
       }
       if (!fallbackFormat) throw new Error('The browser produced an empty video. Try another video format.');
     } else if (record) {
-      downloadUrl = URL.createObjectURL(file);
-      const link = byId('download');
-      link.href = downloadUrl;
-      link.download = (byId('title').value.trim().replace(/[^\p{L}\p{N}_ -]/gu,'') || 'clipmochi') + '.' + format;
-      link.hidden = false;
-      link.click();
+      downloadOutput(file,format);
       status('Film ready · ' + format.toUpperCase() + ' · ' + screen.width + ' × ' + screen.height + ' px');
     } else {
       status('Preview finished.');
@@ -1758,6 +1775,7 @@ function downloadOutput(file,extension) {
   link.download = (title || 'clipmochi') + '.' + extension;
   link.hidden = false;
   link.click();
+  crew.finish(downloadUrl);
 }
 
 async function downloadAudio() {
@@ -1852,6 +1870,7 @@ function clearBeatAnalysis() {
 byId('analyze-beats').addEventListener('click',async () => {
   if (busy || !soundtrack) return;
   setBusy(true);
+  crew.stage('audio','Melody is listening for the beat.');
   byId('beat-status').textContent = 'Listening for rhythmic peaks…';
   try {
     beatAnalysis = await analyzeSoundtrack(soundtrack);
@@ -1863,6 +1882,7 @@ byId('analyze-beats').addEventListener('click',async () => {
     clearBeatAnalysis();
     byId('beat-status').textContent = 'This music file could not be analyzed in your browser.';
   } finally {
+    crew.stage('ready','Check the music panel to review the beat analysis.');
     setBusy(false);
   }
 });
@@ -1906,7 +1926,9 @@ byId('transition').addEventListener('change',requestFrame);
 async function recordVoice() {
   if (busy || !voiceFormat) return;
   const start = playhead;
+  const multitrack = timeline?.enabled;
   const report = message => { byId('voice-status').textContent = message; };
+  let deadline;
   setBusy(true);
   report('Waiting for microphone access…');
   try {
@@ -1921,12 +1943,36 @@ async function recordVoice() {
       recorder.onstop = () => resolve(chunks);
       recorder.onerror = () => reject(new Error('The browser could not record the microphone.'));
     });
+    const started = performance.now();
     recorder.start(250);
+    deadline = setTimeout(() => { if (recorder.state === 'recording') recorder.stop(); },300000);
     controls();
     report('Recording at ' + start.toFixed(2) + ' s. Select Stop recording when finished.');
     await recorded;
     if (!chunks.length) throw new Error('No audio was captured. Hold the recording a little longer.');
-    narration = new File(chunks,'Voice-over.' + voiceFormat.extension,{type:recorder.mimeType || voiceFormat.type});
+    const file = new File(chunks,'Voice-over.' + voiceFormat.extension,{type:recorder.mimeType || voiceFormat.type});
+    if (multitrack) {
+      const length = Math.min(300,(performance.now()-started)/1000);
+      if (length < .05) throw new Error('Record at least 0.05 seconds of narration.');
+      const source = {id:crypto.randomUUID(),kind:'narration',file,duration:length};
+      const project = {...projectSnapshot(),audioAssets:[...audioAssets,source]};
+      let next = timeline;
+      const currentTrack = multitrackUI.selected()?.track;
+      let track = currentTrack?.type === 'narration' && !currentTrack.locked ? currentTrack :
+        next.tracks.find(row => row.type === 'narration' && !row.locked);
+      if (!track) {
+        next = editTimeline(next,{type:'add-track',kind:'narration'},project);
+        [track] = next.tracks;
+      }
+      timeline = editTimeline(next,{type:'add-clip',trackId:track.id,clip:{
+        kind:'narration',mediaId:source.id,start,length,sourceStart:0,rate:1
+      }},project);
+      audioAssets = project.audioAssets;
+      updateMultitrack();
+      report('Recording added as a narration clip.');
+      return;
+    }
+    narration = file;
     byId('narration-start').value = String(Math.round(start*100)/100);
     updateOutputDetails();
     save();
@@ -1935,6 +1981,7 @@ async function recordVoice() {
     report(error.name === 'NotAllowedError' ? 'Microphone access was declined. You can still import an audio file.' :
       error.message || 'Could not record voice-over.');
   } finally {
+    clearTimeout(deadline);
     voiceStream?.getTracks().forEach(track => track.stop());
     voiceStream = undefined;
     voiceRecorder = undefined;
@@ -1986,6 +2033,23 @@ byId('project-list-link').addEventListener('click',async event => {
   location.href = byId('project-list-link').href;
 });
 byId('cut').addEventListener('click', makeCut);
+byId('studio-sample').addEventListener('click',async () => {
+  if (busy) return;
+  setBusy(true);
+  crew.stage('media','The crew is preparing a sample project.');
+  try {
+    const examples = await sampleMedia();
+    const title = 'A day with the Mochi Crew';
+    const settings = {prompt:'A gentle film in three scenes.',style:'memory',ratio:'wide'};
+    const sample = {values:[title,settings.prompt,settings.style,settings.ratio],media:examples,shots:[]};
+    const id = await createAlternateProject(sample,title,settings,examples.map(asset => draftShot(asset,2)));
+    await persistence;
+    location.href = studioLink(id)+'&sample=1';
+  } catch (error) {
+    crew.stage('error',error.message || 'The sample project could not open. You can still add your own footage.');
+    setBusy(false);
+  }
+});
 byId('suggest-replacement').addEventListener('click',suggestReplacement);
 const alternateStyle = byId('alternate-style');
 for (const [key,variant] of Object.entries(alternateCuts)) alternateStyle.add(new Option(variant.label,key));
@@ -2219,6 +2283,43 @@ byId('caption-file').addEventListener('change',event => {
   void importSubtitles(event.target.files[0]);
   event.target.value = '';
 });
+let activeCaptionSpeech;
+byId('read-caption').addEventListener('click',() => {
+  const synthesis = globalThis.speechSynthesis;
+  if (busy || !synthesis) return;
+  const text = subtitlesAt(captions,playhead);
+  const report = message => { byId('speech-status').textContent = message; };
+  if (!text) {
+    report('Move the playhead into a caption to hear it.');
+    return;
+  }
+  const code = {english:'en',hindi:'hi',gujarati:'gu'}[byId('caption-language').value] ?? navigator.language.split('-')[0];
+  const voice = synthesis.getVoices().find(candidate => candidate.localService && candidate.lang.toLowerCase().split('-')[0] === code);
+  if (!voice) {
+    report('No installed voice matches the selected language.');
+    return;
+  }
+  const utterance = new SpeechSynthesisUtterance(text);
+  const stop = byId('stop-reading-caption');
+  activeCaptionSpeech = utterance;
+  synthesis.cancel();
+  const finish = message => {
+    if (activeCaptionSpeech !== utterance) return;
+    activeCaptionSpeech = undefined;
+    stop.hidden = true;
+    report(message);
+  };
+  utterance.voice = voice;
+  utterance.onend = () => finish('Caption preview finished.');
+  utterance.onerror = () => finish('Caption reading stopped.');
+  stop.hidden = false;
+  report('Reading the active caption with an installed voice.');
+  synthesis.speak(utterance);
+});
+byId('stop-reading-caption').addEventListener('click',event => {
+  globalThis.speechSynthesis?.cancel();
+  event.currentTarget.hidden = true;
+});
 byId('burn-captions').addEventListener('change',event => {
   showSubtitles = event.target.checked;
   updateSubtitles();
@@ -2315,6 +2416,9 @@ if (storageReady && !archivedProject) {
   }
 }
 const locationURL = new URL(location.href);
+if (locationURL.searchParams.has('sample') && media.length) {
+  crew.stage('ready','Try Preview, then reorder a shot or switch to the multitrack editor. You can undo every sample edit.');
+}
 const style = locationURL.searchParams.get('style');
 if (Object.hasOwn(presets,style)) {
   byId('style').value = style;

@@ -2,7 +2,7 @@ import {compositionAt,compositionLayers,enforceOverlap,timelineDuration} from '.
 import {visualTransform} from './project/clip-animation.mjs';
 import {drawShotImage} from './shot-appearance.mjs';
 import {drawTitle,drawSubtitles} from './editor-text.mjs';
-import {subtitlesAt} from './subtitles.mjs';
+import {subtitlesAt,subtitleTiming} from './subtitles.mjs';
 import {createMaskRenderer} from './canvas-mask.mjs';
 import {createFrameCache,decodeProxyFrame,previewResolution,proxyDimensions,proxyFrameIndex} from './preview-proxy.mjs';
 import {configuredTransitions} from './project/clip-transition.mjs';
@@ -183,7 +183,7 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
           surface => paintClip(surface,samples.get(pair.outgoing.id)),surface => paintClip(surface,sample));
         else paintClip(target,sample);
       }
-      drawSubtitles(target,subtitle,subtitleStyle);
+      drawSubtitles(target,subtitle,subtitleStyle,subtitle && subtitleStyle.animation ? subtitleTiming(captions,time) : undefined);
       const next = resolved.find(result => result.value.warm)?.value.warm;
       if (next?.proxy.frames[next.index]) {
         prefetch = new AbortController();
