@@ -649,6 +649,21 @@ async function addTone(page,type,frequency) {
   await page.getByRole('button',{name:'Add clip to ' + type[0].toUpperCase()+type.slice(1),exact:true}).click();
 }
 
+test('previews an emotion preset and applies it as one undoable edit',async ({page}) => {
+  await studioProject(page,'Pacing study');
+  await page.getByText('Emotion Curve',{exact:true}).click();
+  const intensity = page.getByRole('slider',{name:'Climax intensity',exact:true});
+  await page.getByRole('combobox',{name:'Pacing preset'}).selectOption('gentle');
+  await expect(page.getByRole('list',{name:'Pacing preset preview'})).toContainText('Climax · 62% intensity');
+  await expect(intensity).toHaveValue('95');
+  await page.getByRole('button',{name:'Apply pacing preset'}).click();
+  await expect(intensity).toHaveValue('62');
+  await expect(page.getByRole('checkbox',{name:'Use the Emotion Curve'})).toBeChecked();
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(intensity).toHaveValue('95');
+  await expect(page.getByRole('checkbox',{name:'Use the Emotion Curve'})).not.toBeChecked();
+});
+
 test('suggests a quiet range and removes it as one undoable edit',async ({page}) => {
   await studioProject(page,'Narration review');
   const offline = await page.evaluate(() => typeof (window.OfflineAudioContext ?? window.webkitOfflineAudioContext) === 'function');
@@ -656,6 +671,7 @@ test('suggests a quiet range and removes it as one undoable edit',async ({page})
   await page.getByRole('button',{name:'Open multitrack editor'}).click();
   await addTrack(page,'narration');
   const voice = tone(440,2);
+  voice.writeInt16LE(32767,44+2*4000);
   voice.fill(0,44+2*8000,44+2*24000);
   await page.getByLabel('Import narration',{exact:true}).setInputFiles({name:'Voice.wav',mimeType:'audio/wav',buffer:voice});
   const row = page.locator('.multitrack-row').filter({has:page.locator('[data-track-type="narration"]')});
@@ -667,6 +683,11 @@ test('suggests a quiet range and removes it as one undoable edit',async ({page})
   await page.getByRole('button',{name:'Scan clip audio'}).click();
   await expect(page.locator('.clip-waveform')).toBeVisible();
   await expect(page.getByRole('button',{name:'Apply suggested volume'})).toBeVisible();
+  await page.getByText('Review multitrack cut',{exact:true}).click();
+  await page.getByRole('button',{name:'Check the timeline'}).click();
+  await expect(page.getByRole('list',{name:'Cut review'})).toContainText('Source audio peaks near full scale');
+  await page.getByRole('button',{name:'Preview at 0.25 seconds'}).click();
+  await expect(page.locator('#scrub')).toHaveValue('0.25');
   await page.getByRole('button',{name:/Seek to quiet section/}).click();
   await expect(page.locator('#scrub')).toHaveValue('0.58');
   await page.getByRole('button',{name:/Remove quiet section/}).click();
@@ -720,6 +741,13 @@ test('renders a synchronized multitrack WAV with overlap, trim and mute',async (
   const muted = (await take()).bytes;
   expect(rms(muted,1.09,1.17)).toBe(0);
   expect(rms(muted,.4,.6)).toBeLessThan(rms(both,.4,.6));
+  await page.getByText('Emotion Curve',{exact:true}).click();
+  await page.getByRole('combobox',{name:'Pacing preset'}).selectOption('gentle');
+  await page.getByRole('button',{name:'Apply pacing preset'}).click();
+  const shaped = (await take()).bytes;
+  expect(rms(shaped,.1,.2)/rms(muted,.1,.2)).toBeCloseTo(.76,1);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(page.getByRole('checkbox',{name:'Use the Emotion Curve'})).not.toBeChecked();
   await page.getByRole('button',{name:'Undo',exact:true}).click();
   await expect(page.getByRole('button',{name:'Mute Narration track 1',exact:true})).toHaveAttribute('aria-pressed','false');
 });

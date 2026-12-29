@@ -19,7 +19,8 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 - [x] Local worker pipeline with quality, scenes, motion, estimated focus, highlight ranking, perceptual similarity, progress, cancellation and session caching.
 - [x] Initial cut review with preview seeks and reversible exposure, repeat removal and splits.
 - [x] Optional searchable visual tag estimates reuse the existing local embedding model and its download consent.
-- [ ] Extend tagging and review for mood, speech, audio clipping, framing and music balance. Verify the native model on a device with its weights installed.
+- [x] Cut review uses scanned source peaks, overlapping narration and music level estimates, and edge-of-frame focus estimates.
+- [ ] Extend tagging and review for mood and speech, measure clipping in the rendered mix, and verify the native model with its weights installed.
 
 ## 3 · Milo
 
@@ -32,7 +33,8 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 - [x] Editable chronological drafts with JPEG capture metadata and labeled date estimates, plus caption-to-media B-roll suggestions.
 - [x] Opt-in local mood and frame preferences with editing and deletion, sampled reference color/pacing, and a Social Media Kit with independent aspect-ratio copies, publishing notes and current-frame thumbnails.
 - [x] Editable intro and outro cards with undo and caption synchronization, plus independent drafts from named versions.
-- [ ] Emotion Curve 2.0, richer reference transition analysis, semantic B-roll and consent-based person grouping.
+- [x] Emotion Curve presets with a preview of pacing, automatic sequential fades and music levels. Multitrack preview and audio exports follow the applied music curve.
+- [ ] Richer reference transition analysis, semantic B-roll and consent-based person grouping.
 
 ## 5 · Audio and captions
 

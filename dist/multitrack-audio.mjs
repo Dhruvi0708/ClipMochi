@@ -7,6 +7,7 @@ import {waveInfo} from './project/wave-duration.mjs';
 import {clipSourceTime,sourceDistance} from './project/clip-source-time.mjs';
 import {configuredTransitions,transitionProgress} from './project/clip-transition.mjs';
 import {profileClipAudio} from './project/quiet-audio.mjs';
+import {emotionMusicGain} from './emotion-curve.mjs';
 
 const maxDecodedBytes = 256*1024*1024;
 const sampleRate = 44100;
@@ -58,7 +59,8 @@ export function clipGainAt(clip,local,levels,narration = []) {
     const release = (voice.start+voice.playLength+.23-at)/.23;
     duck = Math.max(duck,Math.min(1,attack,release));
   }
-  return musicLevel(levels.music,local,clip.length,levels.fade)*volume*(1-.68*duck);
+  const emotion = levels.duration > 0 ? emotionMusicGain(levels.emotion,at/levels.duration) : 1;
+  return musicLevel(levels.music,local,clip.length,levels.fade)*volume*(1-.68*duck)*emotion;
 }
 
 export async function prepareMultitrackAudio(context,{timeline,media,audioAssets,levels,signal}) {
@@ -132,6 +134,13 @@ export function scheduleMultitrackAudio(context,destination,entries,levels,ancho
       const points = Math.ceil((playLength-local)*50);
       for (let i = 1; i <= points; i++) {
         offsets.add(local+(playLength-local)*i/points);
+      }
+    }
+    if (clip.kind === 'music' && levels.emotion && levels.duration > 0) {
+      offsets.add(playLength);
+      for (let i = 1; i < levels.emotion.length; i++) {
+        const offset = levels.duration*i/(levels.emotion.length-1)-clip.start;
+        if (offset > local && offset < playLength) offsets.add(offset);
       }
     }
     for (const {pair} of fades) {

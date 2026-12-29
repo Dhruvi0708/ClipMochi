@@ -14,6 +14,7 @@ export async function profileClipAudio(buffer,{sourceStart,length,rate,signal,th
   const peaks = new Float32Array(96);
   let totalEnergy = 0;
   let peak = 0;
+  let peakTime = 0;
   let quietStart;
   function close(at) {
     if (quietStart === undefined) return;
@@ -34,12 +35,16 @@ export async function profileClipAudio(buffer,{sourceStart,length,rate,signal,th
       for (let index = offset; index < limit; index++) {
         const value = samples[index];
         energy += value*value;
-        windowPeak = Math.max(windowPeak,Math.abs(value));
+        const amplitude = Math.abs(value);
+        windowPeak = Math.max(windowPeak,amplitude);
+        if (amplitude > peak) {
+          peak = amplitude;
+          peakTime = timeAt(index);
+        }
       }
       windowEnergy = Math.max(windowEnergy,energy);
     }
     totalEnergy += windowEnergy;
-    peak = Math.max(peak,windowPeak);
     const bin = Math.min(peaks.length-1,Math.floor(peaks.length*timeAt(offset)/length));
     peaks[bin] = Math.max(peaks[bin],windowPeak);
     if (windowEnergy/(limit-offset) <= maxPower) quietStart ??= offset;
@@ -49,5 +54,5 @@ export async function profileClipAudio(buffer,{sourceStart,length,rate,signal,th
   signal?.throwIfAborted();
   const rms = Math.sqrt(totalEnergy/Math.max(1,end-first));
   const volume = rms > .004 ? Math.max(1,Math.round(100*Math.min(2,.1/rms,.95/peak))) : undefined;
-  return {ranges,peaks,volume,rms,peak};
+  return {ranges,peaks,volume,rms,peak,peakTime};
 }

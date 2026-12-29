@@ -1,5 +1,5 @@
 import {musicLevel} from './export-settings.mjs';
-import {energyAt} from './emotion-curve.mjs';
+import {emotionMusicGain} from './emotion-curve.mjs';
 
 export function connectSpeech(context,input,output,enabled) {
   if (!enabled) {
@@ -44,7 +44,7 @@ export function narrationWindows(buffer,offset,duration,volume) {
 
 export function scheduleBackground(parameter,start,duration,level,fade,windows,emotion) {
   const valueAt = time => musicLevel(level,time,duration,fade) *
-    (emotion ? .65 + .35*energyAt(emotion,time/duration) : 1);
+    emotionMusicGain(emotion,time/duration);
   if (!fade && !windows.length && !emotion) {
     parameter.setValueAtTime(level,start);
     return;

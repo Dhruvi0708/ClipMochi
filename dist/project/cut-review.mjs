@@ -1,6 +1,8 @@
-import {sourceDistance} from './clip-source-time.mjs';
+import {hasForwardAudio,sourceDistance} from './clip-source-time.mjs';
+import {clipGainAt} from '../multitrack-audio.mjs';
+import {baseValue} from './clip-animation.mjs';
 
-export function reviewCut(timeline,media,captions,analysisFor) {
+export function reviewCut(timeline,media,captions,analysisFor,audioReview) {
   const issues = [];
   const seen = new Set();
   const assets = new Map(media.map(asset => [asset.id,asset]));
@@ -29,6 +31,10 @@ export function reviewCut(timeline,media,captions,analysisFor) {
       if (samples.filter(frame => frame.detail < .004).length > samples.length/2) {
         warn('Samples have low edge detail. Check whether the softness is intentional.');
       }
+      const focus = samples.filter(frame => frame.focus);
+      if (focus.length && focus.filter(frame => frame.focus.some(value => Math.abs(value-.5) > .28)).length > focus.length/2) {
+        warn('Estimated visual focus is near the frame edge in most samples. Check the framing in preview.');
+      }
       if (samples.filter(frame => frame.motion?.confidence > .22 && frame.motion.residual < .2 &&
           Math.hypot(frame.motion.x,frame.motion.y) > .045).length > samples.length/3) {
         warn('Several samples show global movement. Check the clip before applying stabilization.');
@@ -40,5 +46,44 @@ export function reviewCut(timeline,media,captions,analysisFor) {
       issues.push({text:'A caption may be difficult to read at this duration.',time:cue.start});
     }
   }
-  return issues.slice(0,40);
+  return [...issues,...(audioReview ? reviewAudio(timeline,audioReview) : [])].slice(0,40);
+}
+
+function reviewAudio(timeline,{profileFor,levels,nameFor}) {
+  const issues = [];
+  const scanned = [];
+  for (const track of timeline.tracks) {
+    if (!track.visible || track.muted) continue;
+    for (const clip of track.clips) {
+      if (!['video','music','narration'].includes(clip.kind) || !hasForwardAudio(clip) || clip.appearance?.muted ||
+          !levels[clip.kind === 'video' ? 'clip' : clip.kind]) continue;
+      const profile = profileFor(clip);
+      if (profile) scanned.push({clip,track,profile});
+    }
+  }
+  const voices = scanned.filter(({clip}) => clip.kind === 'narration');
+  const ducking = levels.duck ? voices.map(({clip}) => ({start:clip.start,playLength:clip.length})) : [];
+  for (const {clip,track,profile} of scanned) {
+    const name = nameFor(clip);
+    if (profile.peak >= .99) {
+      issues.push({text:name+' · Source audio peaks near full scale. Listen for possible distortion.',
+        time:clip.start+profile.peakTime});
+    }
+    if (clip.kind !== 'music' || profile.rms < .004) continue;
+    for (const voice of voices) {
+      const start = Math.max(clip.start,voice.clip.start);
+      const end = Math.min(clip.start+clip.length,voice.clip.start+voice.clip.length);
+      if (end-start < .25 || voice.profile.rms < .004) continue;
+      const time = (start+end)/2;
+      const music = profile.rms*clipGainAt(clip,time-clip.start,levels,ducking);
+      const speech = voice.profile.rms*clipGainAt(voice.clip,time-voice.clip.start,levels);
+      if (speech <= 0 || music < speech) continue;
+      const volume = Math.floor(baseValue(clip,'volume')*speech*.5/music);
+      issues.push({text:name+' · Scanned levels suggest the music may compete with overlapping narration.',
+        time,operation:!track.locked && !clip.keyframes?.volume?.length ?
+          {type:'clip-transform',trackId:track.id,clipId:clip.id,values:{volume},local:0} : undefined});
+      break;
+    }
+  }
+  return issues;
 }

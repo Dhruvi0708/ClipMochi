@@ -39,3 +39,4 @@ This inventory distinguishes working entry points seen in the source from capabi
 ## Planned
 
 Advanced effects and encoding, broader footage understanding, guided Milo, reusable templates, cloud accounts, background rendering, collaboration and public-launch work are tracked in [ROADMAP.md](ROADMAP.md).
+- Emotion Curve presets preview pacing, fades, and music intensity before applying the curve. The multitrack mixer follows the applied music curve. Cut review can point to near-full-scale source peaks, possible music masking over scanned narration, and estimated visual focus near frame edges.

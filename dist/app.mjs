@@ -24,7 +24,7 @@ import {shotAudioControls,shotAudioLevel} from './shot-audio.mjs';
 import {shotRate,sourceTime,playbackControl} from './shot-timing.mjs';
 import {transitionDuration,overlayOutgoing} from './shot-transitions.mjs';
 import {textStyleControls,drawTitle,drawSubtitles} from './editor-text.mjs';
-import {connectEmotionCurve,energyAt} from './emotion-curve.mjs';
+import {connectEmotionCurve,emotionFade,energyAt} from './emotion-curve.mjs';
 import {alternateCuts,draftShot,paceLengths,roughPlan,replacementOptions,replaceShotSource} from './creative-cuts.mjs';
 import {compareCuts} from './version-compare.mjs';
 import {createEditorHistory} from './project/editor-history.mjs';
@@ -168,7 +168,7 @@ function audioSettings() {
 }
 function multitrackLevels() {
   const voice = voiceSettings();
-  return {...audioSettings(),narration:voice.volume,duck:voice.duck};
+  return {...audioSettings(),narration:voice.volume,duck:voice.duck,duration:durationOfCut()};
 }
 let beatAnalysis;
 function updateOutputDetails() {
@@ -237,7 +237,7 @@ function controls() {
   milo.sync();
   social.sync();
   captionTranslation.sync();
-  for (const element of document.querySelectorAll('#emotion-curve input, #emotion-reset, #replacement-options button')) element.disabled = busy;
+  for (const element of document.querySelectorAll('#emotion-curve input, #emotion-curve select, #emotion-curve button, #replacement-options button')) element.disabled = busy;
   byId('media-search').disabled = byId('media-folder-filter').disabled = busy || !media.length;
   visualSearch.controls(busy,media.length > 0);
   shotTimeline.controls(busy);
@@ -451,6 +451,7 @@ const shotTimeline = connectShotTimeline({seek:seekShot,reorder:moveShot});
 const multitrackUI = connectMultitrack({
   state:() => ({timeline,project:{media,audioAssets},captions,playhead,busy}),
   scanFootage:footageAnalyzer.scan,analysisFor:footageAnalyzer.lookup,
+  mixLevels:multitrackLevels,
   seek:setPlayhead,history:restoreEdit,
   onSelection:() => previewTransform.update(),
   async importAudio(file,kind) {
@@ -1679,7 +1680,7 @@ async function playSequence(record,retryFormat) {
   const fadeEdge = (shot,start) => {
     if (transition === 'auto' && levels.emotion) {
       const energy = energyAt(levels.emotion,(start+shot.length/2)/cutDuration);
-      return energy <= .7 ? .32 - .23*energy : 0;
+      return emotionFade(energy);
     }
     return fades ? .22 : 0;
   };

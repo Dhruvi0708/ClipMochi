@@ -174,6 +174,11 @@
   <label class="mix-check"><input id="emotion-enabled" type="checkbox"> Use the Emotion Curve</label>
   <canvas id="emotion-graph" width="640" height="108" aria-hidden="true"></canvas>
   <div id="emotion-points"></div>
+  <label for="emotion-preset">Pacing preset</label>
+  <select id="emotion-preset"></select>
+  <p class="hint">Pacing and auto fades apply to sequential cuts. Music follows the curve in both editors.</p>
+  <ul id="emotion-draft" aria-label="Pacing preset preview"></ul>
+  <button class="button secondary small" id="emotion-apply" type="button">Apply pacing preset</button>
   <button class="button secondary small" id="emotion-reset" type="button">Reset curve</button>
 </details>
 <details class="storyboard-panel" id="alternate-cuts">

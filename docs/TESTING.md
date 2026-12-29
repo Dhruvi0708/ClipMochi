@@ -88,3 +88,5 @@ The translation test stubs the browser provider to verify the model-download con
 The title-card regression verifies timeline and caption alignment, supplied word timing in portable backups, undo, and opening a separate draft from a saved version. On the local Windows machine, a synthetic Node benchmark scanned 2,000 playhead positions across four tracks with 12,000 total clips. Active-clip lookup p95 fell from 0.264 ms to 0.007 ms, with 7.43 ms of one-time index construction. Both samplers returned 7,219 active samples in total. The benchmark excludes media decoding, Canvas rendering and whole-project memory.
 
 Two Linux Chromium runs retried the reverse scrub after clearing proxies. The reduced-resolution original fallback now observes video-frame presentation after seeking before it caches a decoded frame. Proxy hits use their existing image decoder path.
+
+Pacing and audio-review regressions cover preset preview and undo, music gain at cut-relative positions, measured peak seek, and music-balance suggestions with track locks and mute.

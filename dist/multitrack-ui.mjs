@@ -38,7 +38,7 @@ function fieldNumber(value,min = 0) {
   return input;
 }
 
-export function connectMultitrack({state,commit,toggle,seek,history,importAudio,onSelection,scanFootage,analysisFor}) {
+export function connectMultitrack({state,commit,toggle,seek,history,importAudio,onSelection,scanFootage,analysisFor,mixLevels}) {
   const byId = id => document.getElementById(id);
   const root = byId('multitrack-editor');
   const panel = byId('multitrack-workspace');
@@ -63,6 +63,8 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
   let quietScan;
   let motionScan;
   const inspectorPreferences = new Map();
+  const audioProfiles = new Map();
+  const audioRange = clip => [clip.mediaId,clip.sourceStart,clip.length,clip.rate].join(':');
   for (const [type,label] of Object.entries(trackLabels)) types.add(new Option(label,type));
   addCollage.addEventListener('click',() => edit({type:'add-collage',start:state().playhead,
     length:byId('collage-duration').valueAsNumber,assets:photoFields.map(field => field.value).filter(Boolean)}));
@@ -79,15 +81,24 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
     const {busy,timeline,project,captions} = state();
     if (busy || !timeline?.enabled) return;
     reviewed = timeline;
-    const issues = reviewCut(timeline,project.media,captions,analysisFor);
+    const assets = new Map([...project.media,...project.audioAssets].map(asset => [asset.id,asset]));
+    const issues = reviewCut(timeline,project.media,captions,analysisFor,{
+      levels:mixLevels(),
+      nameFor:clip => assets.get(clip.mediaId)?.label || assets.get(clip.mediaId)?.file.name || 'Audio clip',
+      profileFor:clip => {
+        const cached = audioProfiles.get(audioRange(clip));
+        return cached?.file === assets.get(clip.mediaId)?.file ? cached?.profile : undefined;
+      }
+    });
     reviewResults.replaceChildren();
     reviewStatus.textContent = issues.length ? `${issues.length} notes to review.` :
-      'The available checks found no issues. Analyze sources to include footage quality estimates.';
+      'The available checks found no issues. Analyze footage or scan clip audio to include those estimates.';
     for (const {text,time,operation} of issues) {
       const row = element('li',text+' ');
       row.append(action('Preview','Preview at '+time.toFixed(2)+' seconds',() => seek(time)));
       if (operation) {
-        const name = {'delete-clip':'Remove this clip','split':'Split at midpoint','clip-grade':'Apply exposure suggestion'}[operation.type];
+        const name = {'delete-clip':'Remove this clip','split':'Split at midpoint','clip-grade':'Apply exposure suggestion',
+          'clip-transform':'Lower music for narration'}[operation.type];
         row.append(action(name,name,() => {
           if (state().timeline === reviewed && !state().busy) edit(operation);
         }));
@@ -276,7 +287,11 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
       suggestions.replaceChildren();
       message.textContent = 'Scanning source audio…';
       try {
-        const {ranges,peaks,volume} = await scanClipAudio(asset,clip,controller.signal);
+        const {ranges,peaks,volume,rms,peak,peakTime} = await scanClipAudio(asset,clip,controller.signal);
+        const key = audioRange(clip);
+        audioProfiles.delete(key);
+        audioProfiles.set(key,{file:asset.file,profile:{rms,peak,peakTime}});
+        if (audioProfiles.size > 64) audioProfiles.delete(audioProfiles.keys().next().value);
         const context = waveform.getContext('2d');
         context.clearRect(0,0,480,72);
         context.fillStyle = '#7655bd';
