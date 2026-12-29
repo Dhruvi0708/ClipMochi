@@ -52,7 +52,7 @@ Reference styling reuses the sampled source analysis to estimate brightness, con
 
 The local audio scan derives a bounded peak envelope and RMS/peak gain suggestion from the same windows used for quiet suggestions. Multitrack voice recording writes a clip and asset through one editor history update. Caption animations use cue-relative time in both compositors. Karaoke uses evenly distributed estimated word positions and leaves cue timing and subtitle files intact.
 
-The optional WebCodecs path paints each frame from the multitrack compositor at an explicit timeline timestamp and writes VP8 frames to a WebM container with indexed keyframe clusters. It bounds encoding queues, waits and encoded output, and closes frames and encoder handles. Audio cuts and unsupported exports use the real-time recorder. [WebCodecs specification](https://www.w3.org/TR/webcodecs/) · [WebM container guidelines](https://www.webmproject.org/docs/container/)
+The optional WebCodecs path paints each frame from the multitrack compositor at an explicit timeline timestamp and interleaves VP8 frames and 20 ms Opus packets in indexed WebM clusters. The Opus track uses encoder-supplied priming metadata and trims packet padding at the cut boundary. The audio track uses the same offline mix as WAV export. MP4 and unsupported configurations use the real-time recorder when available. [WebCodecs specification](https://www.w3.org/TR/webcodecs/) · [Opus registration](https://www.w3.org/TR/webcodecs-opus-codec-registration/) · [WebM container guidelines](https://www.webmproject.org/docs/container/)
 
 Caption translation checks the local browser provider for the selected language pair before creation, bounds draft size, and preserves cue boundaries when applying new text. Editing or translating text drops the old word timing. WebVTT retains supplied timing for cues that assign a timestamp to each word.
 
@@ -80,3 +80,5 @@ The frame store packs JPEG bytes into one ArrayBuffer with byte offsets for each
 - Preserve original media and existing object-store records throughout migrations. Keep the static host aligned with a verified release until a deployment change has been approved.
 
 Emotion Curve presets use the existing project setting and history. Both audio mixers reuse the same gain envelope, and multitrack scheduling adds ramps at curve points. Cut review retains up to 64 recently scanned audio ranges in memory, keyed to the source and range. Music-balance notes use measured source RMS and estimated overlap gains. They do not measure the final rendered mix.
+
+Rendered-mix analysis separately inspects the floating-point output of that offline audio graph before PCM quantization or Opus encoding. It counts full-scale sample frames once across channels, reports the largest sample peak, and provides timeline seeks. The analysis does not estimate intersample true peaks.

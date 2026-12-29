@@ -8,6 +8,7 @@ import {clipSourceTime,sourceDistance} from './project/clip-source-time.mjs';
 import {configuredTransitions,transitionProgress} from './project/clip-transition.mjs';
 import {profileClipAudio} from './project/quiet-audio.mjs';
 import {emotionMusicGain} from './emotion-curve.mjs';
+import {exportStage} from './export-deadline.mjs';
 
 const maxDecodedBytes = 256*1024*1024;
 const sampleRate = 44100;
@@ -165,15 +166,26 @@ export function scheduleMultitrackAudio(context,destination,entries,levels,ancho
   };
 }
 
-export async function renderMultitrackWav(options) {
+export async function renderMultitrackMix(options,{rate = sampleRate,allowEmpty = false} = {}) {
   const OfflineContext = globalThis.OfflineAudioContext ?? globalThis.webkitOfflineAudioContext;
-  if (typeof OfflineContext !== 'function') throw new Error('Offline WAV rendering is unavailable in this browser.');
+  if (typeof OfflineContext !== 'function') throw new Error('Offline audio rendering is unavailable in this browser.');
+  const signal = options.signal ?? new AbortController().signal;
   const duration = timelineDuration(options.timeline);
-  const frames = Math.ceil(duration*sampleRate);
-  if (frames*2*4 > maxDecodedBytes) throw new Error('This cut is too long for browser WAV rendering.');
-  const context = new OfflineContext(2,frames,sampleRate);
-  const {entries,skipped} = await prepareMultitrackAudio(context,options);
-  if (!entries.length) throw new Error('No readable, unmuted audio in the multitrack cut.');
+  const frames = Math.ceil(duration*rate);
+  if (!frames || frames*2*4 > maxDecodedBytes) throw new Error('This cut is empty or too long for offline audio rendering.');
+  const context = new OfflineContext(2,frames,rate);
+  const {entries,skipped} = await exportStage(() => prepareMultitrackAudio(context,{...options,signal}),signal,30000,
+    'Audio preparation timed out.');
+  if (!entries.length) {
+    if (allowEmpty) return {buffer:undefined,skipped};
+    throw new Error('No readable, unmuted audio in the multitrack cut.');
+  }
   scheduleMultitrackAudio(context,context.destination,entries,options.levels,0);
-  return {file:encodeWave(await context.startRendering()),skipped};
+  const buffer = await exportStage(() => context.startRendering(),signal,30000,'Offline audio rendering timed out.');
+  return {buffer,skipped};
+}
+
+export async function renderMultitrackWav(options) {
+  const {buffer,skipped} = await renderMultitrackMix(options);
+  return {file:encodeWave(buffer),skipped};
 }

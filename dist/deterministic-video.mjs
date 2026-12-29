@@ -1,7 +1,8 @@
 import {exportStage} from './export-deadline.mjs';
 import {createWebmWriter} from './webm-writer.mjs';
+import {encodeTimestampedAudio} from './timestamp-audio.mjs';
 
-export async function encodeDeterministicVideo({canvas,duration,fps,bitrate,paint,progress,signal}) {
+export async function encodeDeterministicVideo({canvas,duration,fps,bitrate,paint,progress,signal,audio}) {
   if (typeof globalThis.VideoEncoder !== 'function' || typeof globalThis.VideoFrame !== 'function') {
     throw new Error('This browser does not have a WebCodecs video encoder.');
   }
@@ -12,6 +13,7 @@ export async function encodeDeterministicVideo({canvas,duration,fps,bitrate,pain
     'The browser did not report its encoder capabilities.');
   if (!supported) throw new Error('This browser cannot encode deterministic VP8 at these dimensions.');
   const muxer = createWebmWriter({width,height,fps,duration,maxBytes:64*1024*1024});
+  const audioTrack = audio && await encodeTimestampedAudio(audio,muxer,signal);
   let failure;
   const encoder = new VideoEncoder({
     output(chunk) {
@@ -41,7 +43,7 @@ export async function encodeDeterministicVideo({canvas,duration,fps,bitrate,pain
     await exportStage(() => encoder.flush(),signal,10000,'The browser did not finish encoding the video.');
     if (failure) throw failure;
     progress(duration);
-    return muxer.finish(frames);
+    return muxer.finish(frames,audioTrack);
   } finally {
     if (encoder.state !== 'closed') encoder.close();
   }

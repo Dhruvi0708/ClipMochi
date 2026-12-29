@@ -823,6 +823,54 @@ test('edits an inset by pointer and keyframes and matches the PNG at the same ti
   await expect(chip.locator('.keyframe-marker')).toHaveCount(2);
 });
 
+test('exports timestamp-based WebM with its rendered audio at the intended offset',async ({page}) => {
+  test.setTimeout(90000);
+  await studioProject(page,'Timestamped mix');
+  const supported = await page.evaluate(async () => window.AudioEncoder && window.AudioData &&
+    window.VideoEncoder && window.VideoFrame && (window.OfflineAudioContext ?? window.webkitOfflineAudioContext) &&
+    (await AudioEncoder.isConfigSupported({codec:'opus',sampleRate:48000,numberOfChannels:2,bitrate:128000,
+      opus:{frameDuration:20000}})).supported &&
+    (await VideoEncoder.isConfigSupported({codec:'vp8',width:480,height:480,bitrate:1200000,framerate:30})).supported);
+  test.skip(!supported,'Timestamped VP8 and Opus or offline mixing are unavailable.');
+  await addPhoto(page,'Backdrop.png','#cc2266');
+  await page.getByLabel('Length (s)',{exact:true}).fill('2');
+  await page.getByLabel('Length (s)',{exact:true}).press('Tab');
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await page.locator('#scrub').fill('.44');
+  await addTone(page,'narration',440);
+  await page.getByText('Review multitrack cut',{exact:true}).click();
+  await page.getByRole('button',{name:'Analyze rendered mix'}).click();
+  await expect(page.locator('#mix-analysis-status')).toContainText('No sample frames reached full scale');
+  await expect(page.getByRole('button',{name:/Seek to peak at/})).toBeVisible();
+  await page.locator('#resolution').selectOption('480');
+  await page.locator('#ratio').selectOption('square');
+  await page.locator('#export-timing').selectOption('timestamp');
+  const [{bytes,name}] = await Promise.all([
+    downloadFrom(page,'Download video'),
+    expect(page.locator('#status')).toContainText('Timestamp-based',{timeout:15000})
+  ]);
+  expect(name).toMatch(/\.webm$/);
+  expect(bytes.includes(Buffer.from('A_OPUS'))).toBe(true);
+  const [pixel] = await outputPixels(page,bytes,[[.5,.5]],'video/webm',.8);
+  expect(pixel[0]-pixel[1]).toBeGreaterThan(80);
+  const audio = await page.evaluate(async base64 => {
+    const bytes = Uint8Array.from(atob(base64),character => character.charCodeAt(0));
+    const Offline = window.OfflineAudioContext ?? window.webkitOfflineAudioContext;
+    const context = new Offline(1,1,48000);
+    const decoded = await context.decodeAudioData(bytes.buffer);
+    const data = decoded.getChannelData(0);
+    const rms = (start,end) => {
+      const samples = data.subarray(Math.round(start*48000),Math.round(end*48000));
+      return Math.sqrt(samples.reduce((sum,value) => sum+value*value,0)/samples.length);
+    };
+    return {duration:decoded.duration,before:rms(.25,.40),sound:rms(.46,.52),after:rms(1.6,1.8)};
+  },bytes.toString('base64'));
+  expect(Math.abs(audio.duration-2)).toBeLessThan(.022);
+  expect(audio.before).toBeLessThan(.015);
+  expect(audio.sound).toBeGreaterThan(.04);
+  expect(audio.after).toBeLessThan(.015);
+});
+
 test('records a multitrack video with an audio stream and selected output dimensions',async ({page}) => {
   test.setTimeout(90000);
   await studioProject(page,'Recorded layers');
@@ -846,6 +894,7 @@ test('records a multitrack video with an audio stream and selected output dimens
   page.on('pageerror',error => diagnostics.push('page error: ' + error.message));
   await page.evaluate(() => {
     const Recorder = window.MediaRecorder;
+    Object.defineProperty(window,'AudioEncoder',{configurable:true,value:undefined});
     window.recordedAudio = [];
     window.exportLifecycle = [];
     const add = (...event) => window.exportLifecycle.push(event);

@@ -37,7 +37,9 @@ import {reconcileTransitions} from './project/clip-transition.mjs';
 import {connectMultitrack} from './multitrack-ui.mjs';
 import {createMultitrackComposition,releaseVisual} from './multitrack-preview.mjs';
 import {connectPreviewPerformance} from './preview-performance.mjs';
-import {audibleClips,prepareMultitrackAudio,renderMultitrackWav} from './multitrack-audio.mjs';
+import {audibleClips,prepareMultitrackAudio,renderMultitrackMix,renderMultitrackWav} from './multitrack-audio.mjs';
+import {measureRenderedMix} from './project/rendered-mix-peaks.mjs';
+import {opusSampleRate} from './timestamp-audio.mjs';
 import {playComposition,recordComposition} from './multitrack-video.mjs';
 import {exportStage} from './export-deadline.mjs';
 import {encodeDeterministicVideo} from './deterministic-video.mjs';
@@ -119,6 +121,8 @@ function save() {
   persistProject(true);
 }
 function persistProject(record) {
+  byId('mix-analysis-status').textContent = '';
+  byId('mix-analysis-points').replaceChildren();
   byId('version-comparison').hidden = true;
   clearTimeout(textSaveTimer);
   textSaveTimer = undefined;
@@ -231,6 +235,7 @@ function controls() {
   byId('export-audio').disabled = busy || (advanced ? !audibleClips(timeline,media,multitrackLevels()).length :
     !shots.length || !(usableMusic || usableClipAudio || usableVoice));
   byId('record-voice').disabled = busy || !voiceFormat || !navigator.mediaDevices?.getUserMedia || playhead >= duration;
+  byId('analyze-mix').disabled = busy || !advanced || byId('export-audio').disabled;
   byId('stop-voice').hidden = voiceRecorder?.state !== 'recording';
   byId('studio-sample').disabled = busy;
   for (const element of document.querySelectorAll('#library button, #storyboard-scenes button, #timeline button, #timeline input, #timeline select, #caption-list button, #caption-list input, #caption-list textarea, #subtitle-appearance input, #subtitle-appearance select, #version-form input, #version-form button, #saved-versions button, #story-notes input, #remove-narration, .setup input, .setup select, .setup textarea, #remove-music')) element.disabled = busy;
@@ -1559,26 +1564,10 @@ async function playMultitrack(record) {
   screen.width = width;
   screen.height = height;
   let audioContext;
+  let fallback = '';
   try {
     renderer.validate();
     status(record ? 'Preparing your multitrack export…' : 'Preparing preview…');
-    let entries = [], skipped = 0;
-    if (audibleClips(timeline,media,levels).length) {
-      const RealtimeContext = globalThis.AudioContext ?? globalThis.webkitAudioContext;
-      if (typeof RealtimeContext !== 'function') throw new Error('Multitrack audio mixing is unavailable in this browser.');
-      audioContext = new RealtimeContext();
-      status('Starting audio output…');
-      await exportStage(() => audioContext.resume(),signal,5000,
-        'Audio output did not start. Check that this browser has a working audio output device.');
-      status('Preparing multitrack audio…');
-      ({entries,skipped} = await exportStage(() =>
-        prepareMultitrackAudio(audioContext,{timeline,media,audioAssets,levels,signal}),
-      signal,30000,'Audio preparation timed out. Try a smaller audio source or another format.'));
-      if (!entries.length) {
-        void audioContext.close().catch(() => {});
-        audioContext = undefined;
-      }
-    }
     let previousPercent;
     const progress = time => {
       playhead = time;
@@ -1593,18 +1582,46 @@ async function playMultitrack(record) {
     const paint = async (time,abortSignal) => {
       byId('empty').hidden = await renderer.paint(context,time,abortSignal);
     };
-    const options = {duration,paint,signal,progress,audioContext,entries,levels,fps:Number(byId('frame-rate').value)};
-    const note = skipped ? ' · ' + skipped + ' audio clip(s) could not be decoded' : '';
+    const options = {duration,paint,signal,progress,levels,entries:[],fps:Number(byId('frame-rate').value)};
+    const hasAudio = audibleClips(timeline,media,levels).length > 0;
+    const mixOptions = {timeline,media,audioAssets,levels,signal};
+    let skipped = 0;
+    const note = () => skipped ? ' · ' + skipped + ' audio clip(s) could not be decoded' : '';
+    const prepareRealtime = async () => {
+      if (!hasAudio) return options;
+      const RealtimeContext = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+      if (typeof RealtimeContext !== 'function') throw new Error('Multitrack audio mixing is unavailable in this browser.');
+      audioContext = new RealtimeContext();
+      status('Starting audio output…');
+      await exportStage(() => audioContext.resume(),signal,5000,
+        'Audio output did not start. Check that this browser has a working audio output device.');
+      status('Preparing multitrack audio…');
+      const mix = await exportStage(() => prepareMultitrackAudio(audioContext,mixOptions),signal,30000,
+        'Audio preparation timed out. Try a smaller audio source or another format.');
+      skipped = mix.skipped;
+      if (!mix.entries.length) {
+        void audioContext.close().catch(() => {});
+        audioContext = undefined;
+      }
+      return {...options,audioContext,entries:mix.entries};
+    };
     if (record) {
       const choice = byId('video-format').value;
       const bitrate = videoBitrate(resolution,byId('video-quality').value,ratio);
       const exact = byId('export-timing').value === 'timestamp';
-      let file, format, fallback = '';
+      let file, format;
       if (exact) {
-        if (entries.length || choice === 'mp4') fallback = 'Timestamp-based WebM supports silent cuts and WebM output.';
+        if (choice === 'mp4') fallback = 'Timestamp-based export uses WebM.';
         else {
           try {
-            file = await encodeDeterministicVideo({...options,canvas:screen,bitrate});
+            let audio;
+            if (hasAudio && duration <= 120) {
+              if (!globalThis.AudioEncoder || !globalThis.AudioData) throw new Error('This browser has no WebCodecs audio encoder.');
+              status('Rendering the offline audio mix…');
+              const mix = await renderMultitrackMix(mixOptions,{rate:opusSampleRate,allowEmpty:true});
+              ({buffer:audio,skipped} = mix);
+            }
+            file = await encodeDeterministicVideo({...options,canvas:screen,bitrate,audio});
             format = 'webm';
           } catch (error) {
             signal.throwIfAborted();
@@ -1614,18 +1631,19 @@ async function playMultitrack(record) {
       }
       if (!file) {
         if (fallback) status(fallback+' Switching to real-time recording…');
-        ({file,format} = await recordComposition({...options,canvas:screen,choice,bitrate,
+        ({file,format} = await recordComposition({...await prepareRealtime(),canvas:screen,choice,bitrate,
           retry:format => status('Restarting export in ' + format.toUpperCase() + '…')}));
       }
       downloadOutput(file,format);
-      const timing = exact ? fallback ? ' · Real-time fallback' : ' · Timestamp-based' : '';
-      status('Film ready · ' + format.toUpperCase() + ' · ' + width + ' × ' + height + ' px' + timing + note);
+      const timing = exact ? fallback ? ' · Real-time fallback: ' + fallback : ' · Timestamp-based' : '';
+      status('Film ready · ' + format.toUpperCase() + ' · ' + width + ' × ' + height + ' px' + timing + note());
     } else {
-      await playComposition({...options,from,destination:audioContext?.destination});
-      status('Preview finished' + note + '.');
+      await playComposition({...await prepareRealtime(),from,destination:audioContext?.destination});
+      status('Preview finished' + note() + '.');
     }
   } catch (error) {
-    status(error.message || 'Could not play or render the multitrack cut.');
+    const message = error.message || 'Could not play or render the multitrack cut.';
+    status(fallback && !signal.aborted ? fallback+' Real-time recording also stopped. '+message : message);
     if (record) crew.stage('error','Rendering stopped. Review the export message and try again.');
   } finally {
     controller.abort();
@@ -1847,6 +1865,42 @@ function downloadOutput(file,extension) {
   link.hidden = false;
   link.click();
   crew.finish(downloadUrl);
+}
+
+async function analyzeRenderedMix() {
+  if (busy || !timeline?.enabled) return;
+  const report = byId('mix-analysis-status');
+  const points = byId('mix-analysis-points');
+  const controller = new AbortController();
+  const {signal} = controller;
+  setBusy(true);
+  byId('cancel-mix-analysis').hidden = false;
+  byId('cancel-mix-analysis').onclick = () => controller.abort(new DOMException('Mix analysis cancelled.','AbortError'));
+  points.replaceChildren();
+  report.textContent = 'Rendering the mix for analysis…';
+  try {
+    const {buffer,skipped} = await renderMultitrackMix({timeline,media,audioAssets,levels:multitrackLevels(),signal});
+    const {peak,peakTime,clipped,incidents} = await measureRenderedMix(buffer,signal);
+    signal.throwIfAborted();
+    const level = peak ? (20*Math.log10(peak)).toFixed(1)+' dBFS' : 'silence';
+    report.textContent = `Rendered sample peak · ${level}. `+
+      (clipped ? `${clipped.toLocaleString()} sample frames reached or exceeded full scale.` : 'No sample frames reached full scale.')+
+      (skipped ? ` ${skipped} audio clip(s) could not be decoded.` : '');
+    const addPoint = (label,time) => {
+      const row = document.createElement('li');
+      row.append(button(`${label} · ${time.toFixed(3)} s`,`Seek to ${label.toLowerCase()} at ${time.toFixed(3)} seconds`,
+        () => { if (!busy) setPlayhead(time); }));
+      points.append(row);
+    };
+    if (peak) addPoint('Peak',peakTime);
+    for (const time of incidents) if (time !== peakTime) addPoint('Full scale',time);
+  } catch (error) {
+    report.textContent = error.message;
+  } finally {
+    byId('cancel-mix-analysis').hidden = true;
+    byId('cancel-mix-analysis').onclick = null;
+    setBusy(false);
+  }
 }
 
 async function downloadAudio() {
@@ -2324,6 +2378,7 @@ byId('backup-project').addEventListener('click',() => void versionAction(async (
 byId('export').addEventListener('click',() => void playSequence(true));
 byId('export-thumbnail').addEventListener('click',() => void exportThumbnail());
 byId('export-audio').addEventListener('click',() => void downloadAudio());
+byId('analyze-mix').addEventListener('click',() => void analyzeRenderedMix());
 byId('stop-render').addEventListener('click',() => cancelPlayback?.());
 for (const id of ['title','prompt']) byId(id).addEventListener('input',queueTextSave);
 function queueTextSave() {

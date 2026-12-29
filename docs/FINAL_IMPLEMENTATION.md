@@ -10,9 +10,9 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 - [x] Sampled camera-motion stabilization for short sources and estimated visual-focus reframing, saved as source-time metadata.
 - [ ] General semantic subject detection, longer stabilization and background segmentation.
 - [x] Sparse five-minute proxies that retain the existing per-profile frame and byte budgets.
-- [x] Opt-in frame-timestamp WebM export for supported silent cuts with a bounded real-time fallback.
+- [x] Opt-in timestamped WebM export for supported cuts with VP8 video and optional Opus audio from the offline mix, with real-time fallback.
 - [x] Indexed active-layer lookup and a synthetic large-cut benchmark.
-- [ ] Full large-media-project profiling and timestamp-based audio multiplexing.
+- [ ] Full large-media-project profiling and timestamped MP4 export.
 
 ## 2 · Footage understanding
 
@@ -20,7 +20,8 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 - [x] Initial cut review with preview seeks and reversible exposure, repeat removal and splits.
 - [x] Optional searchable visual tag estimates reuse the existing local embedding model and its download consent.
 - [x] Cut review uses scanned source peaks, overlapping narration and music level estimates, and edge-of-frame focus estimates.
-- [ ] Extend tagging and review for mood and speech, measure clipping in the rendered mix, and verify the native model with its weights installed.
+- [x] Rendered-mix sample peak analysis with full-scale frame counts and timeline seeks.
+- [ ] Extend tagging and review for mood and speech, add true-peak measurement, and verify the native model with its weights installed.
 
 ## 3 · Milo
 

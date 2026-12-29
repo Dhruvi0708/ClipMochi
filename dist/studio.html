@@ -153,7 +153,7 @@
   </div>
   <label for="video-format">File format</label><select id="video-format" disabled><option value="auto">Browser default</option><option value="mp4">MP4</option><option value="webm">WebM</option></select>
   <label for="export-timing">Export timing</label><select id="export-timing" disabled><option value="realtime">Real-time recording</option><option value="timestamp">Timestamp-based WebM when supported</option></select>
-  <p class="hint">Timestamp-based export supports silent multitrack cuts up to two minutes. Other exports use real-time recording.</p>
+  <p class="hint">Timestamp-based export supports multitrack WebM cuts up to two minutes. Audio uses Opus when supported, with real-time recording available as a fallback.</p>
   <label for="video-quality">Quality</label><select id="video-quality" disabled><option value="compact">Smaller file</option><option value="balanced" selected>Balanced</option><option value="detail">Higher detail</option></select>
   <p class="hint" id="output-size"></p>
 </fieldset>
@@ -297,6 +297,10 @@
     <details class="shot-appearance">
       <summary>Review multitrack cut</summary>
       <button type="button" id="review-cut">Check the timeline</button>
+      <button type="button" id="analyze-mix" disabled>Analyze rendered mix</button>
+      <button type="button" id="cancel-mix-analysis" hidden>Cancel mix analysis</button>
+      <p id="mix-analysis-status" class="hint" role="status"></p>
+      <ul id="mix-analysis-points" aria-label="Rendered mix peaks"></ul>
       <p class="hint" id="cut-review-status" role="status"></p>
       <ul id="cut-review-results" aria-label="Cut review"></ul>
     </details>
