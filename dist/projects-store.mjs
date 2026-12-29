@@ -159,12 +159,12 @@ export function createAlternateProject(snapshot,title,{prompt,style,ratio},shots
   }));
 }
 
-export function createPlatformProject(snapshot,title,ratio,target) {
+export function createProjectDraft(snapshot,title,{ratio,target} = {}) {
   return writeWithFiles([snapshot],([project]) => transaction('readwrite',(projects,summaries) => {
     const id = crypto.randomUUID();
-    const [,prompt,style] = project.values;
-    writeRecords(projects,summaries,id,{...project,values:[title,prompt,style,ratio],
-      storyDuration:String(target),archived:false,revision:1,updatedAt:Date.now()});
+    const [,prompt,style,originalRatio] = project.values;
+    writeRecords(projects,summaries,id,{...project,values:[title,prompt,style,ratio ?? originalRatio],
+      ...(target !== undefined ? {storyDuration:String(target)} : {}),archived:false,revision:1,updatedAt:Date.now()});
     return id;
   }));
 }

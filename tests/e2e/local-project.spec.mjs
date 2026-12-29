@@ -207,6 +207,37 @@ test('recovers timeline, subtitle and mix edits after an interrupted write',asyn
   await expect(reopened.locator('#save-status')).toHaveText('Saved on this device.');
 });
 
+test('inserts undoable title cards and opens an independent named-version draft',async ({page}) => {
+  await studioProject(page,'Original cut');
+  const original = page.url();
+  await addPhoto(page,'Scene.png','#88ccff');
+  await page.locator('#caption-file').setInputFiles({name:'words.vtt',mimeType:'text/vtt',
+    buffer:Buffer.from('WEBVTT\n\n00:00.100 --> 00:01.500\nHello <00:00.700>world')});
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await page.getByText('Intro and outro cards',{exact:true}).click();
+  await page.getByLabel('Intro title',{exact:true}).fill('Opening title');
+  await page.getByRole('button',{name:'Insert title cards'}).click();
+  const opening = page.getByRole('button',{name:/Opening title at 0.00/});
+  await expect(opening).toBeVisible();
+  await expect(page.getByRole('button',{name:/Scene.png at 2.00/})).toBeVisible();
+  await expect(page.locator('#caption-list').getByLabel('Start (s)',{exact:true})).toHaveValue('2.1');
+  const backup = await readBackup(new Blob([(await downloadBackup(page)).bytes]));
+  expect(backup.project.captions[0].wordTiming).toEqual([2.1,2.7]);
+  await page.getByText('Version history',{exact:true}).click();
+  await page.getByRole('textbox',{name:'Version name',exact:true}).fill('With cards');
+  await page.getByRole('button',{name:'Save version',exact:true}).click();
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(opening).toHaveCount(0);
+  await expect(page.locator('#caption-list').getByLabel('Start (s)',{exact:true})).toHaveValue('0.1');
+  await page.getByRole('button',{name:'Create draft from With cards'}).click();
+  await page.getByRole('link',{name:'Open version draft'}).click();
+  await expect(page.getByLabel('Project title',{exact:true})).toHaveValue('Original cut · With cards');
+  await expect(opening).toBeVisible();
+  await page.goto(original);
+  await expect(page.getByLabel('Project title',{exact:true})).toHaveValue('Original cut');
+  await expect(page.getByRole('button',{name:/Scene.png at 0.00/})).toBeVisible();
+});
+
 test('requires language download consent and applies a translated caption draft through undo history',async ({page}) => {
   await page.addInitScript(() => {
     window.translationRequests = 0;

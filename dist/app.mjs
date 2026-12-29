@@ -4,7 +4,7 @@ import {reviseCut,reviewCut} from './cut-review.mjs';
 import {storyCandidates,requestStory,orderStory} from './story-director.mjs';
 import {renderAudioMix} from './audio-export.mjs';
 import {readProject,saveProject,saveVersion,projectVersions,restoreVersion,readProjectVersion,
-  createAlternateProject,createPlatformProject,readProjectArchive,studioLink} from './projects-store.mjs';
+  createAlternateProject,createProjectDraft,readProjectArchive,studioLink} from './projects-store.mjs';
 import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,videoBitrate} from './export-settings.mjs';
 import {readCaptions,subtitleFile,subtitlesAt,subtitleTiming} from './subtitles.mjs';
 import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
@@ -32,7 +32,7 @@ import {createProjectRecovery} from './project/project-recovery.mjs';
 import {prepareBackup} from './project/backup.mjs';
 import {storageMessage} from './project/schema.mjs';
 import {createTextRecovery} from './project/text-recovery.mjs';
-import {editTimeline,migrateTimeline,timelineDuration,validateTimeline} from './project/multitrack.mjs';
+import {bookendLength,editTimeline,migrateTimeline,timelineDuration,validateTimeline} from './project/multitrack.mjs';
 import {reconcileTransitions} from './project/clip-transition.mjs';
 import {connectMultitrack} from './multitrack-ui.mjs';
 import {createMultitrackComposition,releaseVisual} from './multitrack-preview.mjs';
@@ -478,6 +478,14 @@ const multitrackUI = connectMultitrack({
     const next = editTimeline(timeline,operation,projectSnapshot());
     if (next === timeline) return;
     timeline = next;
+    if (operation.type === 'add-bookends' && operation.intro.trim()) {
+      captions = captions.map(cue => ({
+        ...cue,start:cue.start+bookendLength,end:cue.end+bookendLength,
+        ...(cue.wordTiming ? {wordTiming:cue.wordTiming.map(time => time+bookendLength)} : {})
+      }));
+      playhead = 0;
+      renderSubtitles();
+    }
     updateMultitrack();
   },
   toggle() {
@@ -595,8 +603,8 @@ const social = connectSocialKit({
       if (!snapshot.shots.length && !snapshot.timeline?.enabled) {
         snapshot.shots = roughPlan(media,{prompt:profile.seconds+' seconds',seconds:3,points:activeCurve()});
       }
-      return studioLink(await createPlatformProject(snapshot,(title.slice(0,55)+' · '+profile.label).slice(0,80),
-        profile.ratio,profile.seconds));
+      return studioLink(await createProjectDraft(snapshot,(title.slice(0,55)+' · '+profile.label).slice(0,80),
+        {ratio:profile.ratio,target:profile.seconds}));
     } finally { setBusy(false); }
   },
   thumbnail:() => void exportThumbnail()
@@ -2202,9 +2210,20 @@ async function renderVersions() {
       showComparison(version,await readProjectVersion(projectId,version.id));
     }));
     compare.className = 'button secondary';
+    const fork = button('Create draft','Create draft from ' + version.label,() => void versionAction(async () => {
+      const snapshot = await readProjectVersion(projectId,version.id);
+      const name = snapshot.values[0].trim() || 'My little film';
+      const title = name.slice(0,48)+' · '+version.label.slice(0,28);
+      const link = byId('open-version-draft');
+      link.hidden = true;
+      link.href = studioLink(await createProjectDraft(snapshot,title));
+      link.hidden = false;
+      versionStatus('Draft created from '+version.label+'.');
+    }));
+    fork.className = 'button secondary';
     const actions = document.createElement('div');
     actions.className = 'version-actions';
-    actions.append(compare,restore);
+    actions.append(compare,restore,fork);
     info.append(title,detail);
     row.append(info,actions);
     list.append(row);

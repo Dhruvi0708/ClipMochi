@@ -11,7 +11,8 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 - [ ] General semantic subject detection, longer stabilization and background segmentation.
 - [x] Sparse five-minute proxies that retain the existing per-profile frame and byte budgets.
 - [x] Opt-in frame-timestamp WebM export for supported silent cuts with a bounded real-time fallback.
-- [ ] Large-project profiling and timestamp-based audio multiplexing.
+- [x] Indexed active-layer lookup and a synthetic large-cut benchmark.
+- [ ] Full large-media-project profiling and timestamp-based audio multiplexing.
 
 ## 2 · Footage understanding
 
@@ -30,7 +31,8 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 
 - [x] Editable chronological drafts with JPEG capture metadata and labeled date estimates, plus caption-to-media B-roll suggestions.
 - [x] Opt-in local mood and frame preferences with editing and deletion, sampled reference color/pacing, and a Social Media Kit with independent aspect-ratio copies, publishing notes and current-frame thumbnails.
-- [ ] Emotion Curve 2.0, richer reference transition analysis, semantic B-roll, consent-based person grouping, automated intro and outro, and full version branching.
+- [x] Editable intro and outro cards with undo and caption synchronization, plus independent drafts from named versions.
+- [ ] Emotion Curve 2.0, richer reference transition analysis, semantic B-roll and consent-based person grouping.
 
 ## 5 · Audio and captions
 
@@ -46,4 +48,5 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 
 ## 7 · Verification
 
-- [ ] Refresh product, privacy and test documentation. Verify browser coverage, backup compatibility, resource use and performance after the final phase.
+- [x] Updated product, architecture, privacy and test documentation, with cross-browser regressions for backup compatibility and editor workflows.
+- [ ] Full large-media stress testing and native model verification with installed language packs and visual weights.

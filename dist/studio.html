@@ -231,6 +231,7 @@
     <button class="button secondary" id="save-version" type="submit">Save version</button>
   </form>
   <p id="version-status" class="hint" role="status"></p>
+  <a id="open-version-draft" class="button secondary small" hidden>Open version draft</a>
   <ul id="saved-versions" aria-label="Saved versions"></ul>
   <section id="version-comparison" aria-labelledby="comparison-title" hidden>
     <h3 id="comparison-title">Version comparison</h3>
@@ -254,7 +255,7 @@
         <button class="button secondary small" type="button" id="cancel-proxies" hidden>Cancel generation</button>
         <button class="button secondary small" type="button" id="clear-proxies">Clear proxy cache</button>
       </div>
-      <p class="hint">Proxies are local editing copies for videos up to 60 seconds. Exports use original media.</p>
+      <p class="hint">Proxies are local editing copies for videos up to five minutes, with sparse sampling beyond one minute. Exports use original media.</p>
       <progress id="proxy-progress" aria-label="Proxy generation progress" max="1" value="0" hidden></progress>
       <p id="proxy-usage" class="hint"></p>
       <p id="proxy-status" class="hint" role="status"></p>
@@ -268,6 +269,15 @@
     <div class="multitrack-scroll" tabindex="0" role="region" aria-label="Track lanes">
       <div id="multitrack-lanes"></div>
     </div>
+    <details class="shot-appearance" id="title-cards">
+      <summary>Intro and outro cards</summary>
+      <div class="appearance-fields">
+        <label for="intro-card">Intro title</label><input id="intro-card" maxlength="80">
+        <label for="outro-card">Outro title</label><input id="outro-card" maxlength="80" value="Thanks for watching">
+        <button type="button" id="add-title-cards">Insert title cards</button>
+      </div>
+      <p class="hint">Leave a title blank to skip that card. An intro moves the cut and captions forward by two seconds.</p>
+    </details>
     <details class="shot-appearance" id="photo-collage">
       <summary>Animated photo collage</summary>
       <div class="appearance-fields">

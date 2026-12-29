@@ -4,10 +4,12 @@ import {defaultMask,validMask} from './clip-mask.mjs';
 import {reconcileTransitions,transitionPairs,validTransition} from './clip-transition.mjs';
 import {validGrade} from './color-grade.mjs';
 import {validMotionAssist} from './motion-assist.mjs';
+import {indexClipIntervals} from './clip-intervals.mjs';
 
 export const trackLabels = {
   video:'Video', photo:'Photo', overlay:'Overlay', text:'Text', music:'Music', narration:'Narration'
 };
+export const bookendLength = 2;
 const minLength = .05;
 const maxTime = 24*3600;
 const rates = [.5,.75,1,1.25,1.5,2];
@@ -88,7 +90,9 @@ export function validateTimeline(timeline,project) {
         const asset = audioAssets.get(clip.mediaId);
         if (asset?.kind !== clip.kind || clip.rate !== 1 ||
             (finite(asset.duration) && clip.sourceStart+clip.length > asset.duration+.02)) fail();
-      } else if (typeof clip.text !== 'string' || clip.text.length > 500 || clip.rate !== 1) fail();
+      } else if (typeof clip.text !== 'string' || clip.text.length > 500 || clip.rate !== 1 ||
+          (clip.titleCard !== undefined && !['lavender','night'].includes(clip.titleCard))) fail();
+      if (clip.kind !== 'text' && clip.titleCard !== undefined) fail();
     }
     if (track.clips.some(clip => clip.transition !== undefined)) {
       const pairs = transitionPairs(track);
@@ -122,11 +126,27 @@ export function compositionLayers(timeline) {
 
 export function compositionAt(timeline,time,layers = compositionLayers(timeline),duration = timelineDuration(timeline)) {
   const at = time === duration ? Math.max(0,time-.000001) : time;
-  const samples = clips => clips.flatMap(clip => {
+  return {visual:sampleClips(layers.visual,at),audio:sampleClips(layers.audio,at)};
+}
+
+function sampleClips(clips,at) {
+  return clips.flatMap(clip => {
     const offset = at-clip.start;
     return offset >= 0 && offset < clip.length ? [{clip,offset,sourceTime:clipSourceTime(clip,offset)}] : [];
   });
-  return {visual:samples(layers.visual),audio:samples(layers.audio)};
+}
+
+const visualIndexes = new WeakMap();
+export function createVisualSampler(timeline,layers,duration) {
+  let lookup = visualIndexes.get(timeline);
+  if (!lookup) {
+    lookup = indexClipIntervals(layers.visual);
+    visualIndexes.set(timeline,lookup);
+  }
+  return time => {
+    const at = time === duration ? Math.max(0,time-.000001) : time;
+    return sampleClips(lookup(at),at);
+  };
 }
 
 export function enforceOverlap(clips,kind) {
@@ -158,7 +178,25 @@ export function editTimeline(timeline,operation,project) {
   const {type,trackId,clipId} = operation;
   const index = next.tracks.findIndex(track => track.id === trackId);
   const track = next.tracks[index];
-  if (type === 'add-collage') {
+  if (type === 'add-bookends') {
+    const {intro,outro} = operation;
+    if (typeof intro !== 'string' || typeof outro !== 'string' || intro.length > 80 || outro.length > 80 ||
+        (!intro.trim() && !outro.trim())) throw new Error('Enter at least one title of up to 80 characters.');
+    const start = intro.trim() ? bookendLength : 0;
+    const end = timelineDuration(next)+start;
+    if (start && next.tracks.some(row => row.locked && row.clips.length)) {
+      throw new Error('Unlock occupied tracks before inserting an intro.');
+    }
+    if (start) for (const row of next.tracks) for (const clip of row.clips) clip.start += start;
+    const card = (text,time,titleCard) => ({
+      id:crypto.randomUUID(),kind:'text',text:text.trim(),start:time,length:bookendLength,sourceStart:0,rate:1,
+      titleCard,appearance:{titleStyle:{position:'center',animation:'fade'}}
+    });
+    const clips = [];
+    if (start) clips.push(card(intro,0,'lavender'));
+    if (outro.trim()) clips.push(card(outro,end,'night'));
+    next.tracks.unshift({id:crypto.randomUUID(),type:'text',name:'Title cards',locked:false,muted:false,visible:true,clips});
+  } else if (type === 'add-collage') {
     const {assets,start,length} = operation;
     if (!Array.isArray(assets) || assets.length < 2 || assets.length > 4 ||
         new Set(assets).size !== assets.length || !finite(start) || start < 0 ||

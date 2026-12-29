@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {compositionAt,editTimeline,timelineDuration} from '../../dist/project/multitrack.mjs';
+import {compositionAt,compositionLayers,createVisualSampler,editTimeline,timelineDuration} from '../../dist/project/multitrack.mjs';
 import {readSnapshot} from '../../dist/project/schema.mjs';
 import {createBackup,readBackup} from '../../dist/project/backup.mjs';
 import {createProjectRecovery} from '../../dist/project/project-recovery.mjs';
@@ -20,6 +20,19 @@ function edit(project,operation) {
 }
 
 describe('multitrack project',() => {
+  it('indexes long cuts without changing layer order, source times or endpoint sampling',() => {
+    const clips = Array.from({length:200},(_,index) => ({
+      id:'source-'+index,kind:'photo',start:index*.75,length:1,sourceStart:0,rate:1
+    })).reverse();
+    const timeline = {tracks:[{type:'video',visible:true,clips:[...clips,
+      {id:'long',kind:'photo',start:0,length:180,sourceStart:0,rate:1}]}]};
+    const layers = compositionLayers(timeline);
+    const duration = timelineDuration(timeline);
+    const sample = createVisualSampler(timeline,layers,duration);
+    for (const time of [0,.75,1,34.8,100.25,150,180,181]) {
+      expect(sample(time)).toEqual(compositionAt(timeline,time,layers,duration).visual);
+    }
+  });
   it('uses real overlap for transitions and invalidates them when the handle moves',() => {
     const project = readSnapshot(legacy());
     const [track] = project.timeline.tracks;

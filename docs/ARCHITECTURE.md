@@ -56,6 +56,8 @@ The optional WebCodecs path paints each frame from the multitrack compositor at 
 
 Caption translation checks the local browser provider for the selected language pair before creation, bounds draft size, and preserves cue boundaries when applying new text. Editing or translating text drops the old word timing. WebVTT retains supplied timing for cues that assign a timestamp to each word.
 
+Long multitrack cuts reuse a start-sorted interval index with maximum-end bounds to query active visual clips. It returns the same layer order and source-time mapping as the linear sampler. Title cards use ordinary text clips with fixed background presets, and insertions shift timing in one history operation. Version drafts use the existing project snapshot writer to create a separate local project.
+
 ## Preview performance and proxy storage
 
 The multitrack compositor maps each clip through `clip-source-time.mjs` before it resolves a source frame. Originally it sought a separate decoder for each active video clip on every new source time. Reverse seeks decoded earlier sections again, layered clips repeated the work, and a newer scrub still waited for an obsolete request. Studio now cancels superseded still-frame requests and resolves proxy frames before opening an original decoder. The same clip mapping still controls transforms, masks, keyframes and export.

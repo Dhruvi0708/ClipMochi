@@ -1,4 +1,4 @@
-import {compositionAt,compositionLayers,enforceOverlap,timelineDuration} from './project/multitrack.mjs';
+import {createVisualSampler,compositionLayers,enforceOverlap,timelineDuration} from './project/multitrack.mjs';
 import {visualTransform} from './project/clip-animation.mjs';
 import {drawShotImage} from './shot-appearance.mjs';
 import {drawTitle,drawSubtitles} from './editor-text.mjs';
@@ -24,6 +24,7 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
   const assets = new Map(media.map(asset => [asset.id,asset]));
   const layers = compositionLayers(timeline);
   const duration = timelineDuration(timeline);
+  const sampleVisual = createVisualSampler(timeline,layers,duration);
   const lifetime = new AbortController();
   const masks = createMaskRenderer();
   const transitionRenderer = createTransitionRenderer();
@@ -110,7 +111,7 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
       prefetch?.abort();
       const cancelled = signal === lifetime.signal ? signal : AbortSignal.any([lifetime.signal,signal]);
       cancelled.throwIfAborted();
-      const {visual:activeSamples} = compositionAt(timeline,time,layers,duration);
+      const activeSamples = sampleVisual(time);
       const visual = activeSamples.filter(({clip}) => time >= (transitionByIncoming.get(clip.id)?.start ?? 0));
       if (visual.filter(({clip}) => clip.mediaId).length > 8) throw new Error('The timeline supports up to eight simultaneous visual sources.');
       const active = new Set(visual.map(({clip}) => clip.id));
@@ -153,6 +154,13 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
           target.rect(0,0,width,height);
           target.clip();
           const draw = (surface,alpha) => {
+            if (clip.titleCard) {
+              surface.save();
+              surface.globalAlpha = alpha;
+              surface.fillStyle = clip.titleCard === 'lavender' ? '#684f9d' : '#251e39';
+              surface.fillRect(0,0,width,height);
+              surface.restore();
+            }
             if (element && clip.grade) {
               gradeCanvas ??= document.createElement('canvas');
               if (gradeCanvas.width !== width) gradeCanvas.width = width;

@@ -66,6 +66,15 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
   for (const [type,label] of Object.entries(trackLabels)) types.add(new Option(label,type));
   addCollage.addEventListener('click',() => edit({type:'add-collage',start:state().playhead,
     length:byId('collage-duration').valueAsNumber,assets:photoFields.map(field => field.value).filter(Boolean)}));
+  byId('title-cards').addEventListener('toggle',() => {
+    const input = byId('intro-card');
+    if (!input.value && !input.dataset.seeded) {
+      input.value = byId('title').value.slice(0,80);
+      input.dataset.seeded = 'yes';
+    }
+  });
+  byId('add-title-cards').addEventListener('click',() => edit({type:'add-bookends',
+    intro:byId('intro-card').value,outro:byId('outro-card').value}));
   review.addEventListener('click',() => {
     const {busy,timeline,project,captions} = state();
     if (busy || !timeline?.enabled) return;
@@ -379,6 +388,7 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
       reviewStatus.textContent = 'The cut changed. Run the review again for current suggestions.';
     }
     review.disabled = busy;
+    for (const id of ['intro-card','outro-card','add-title-cards']) byId(id).disabled = busy;
     updateCollage(project.media,busy);
     const tab = byId('multitrack-toggle');
     const active = Boolean(timeline?.enabled);
