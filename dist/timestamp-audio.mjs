@@ -11,7 +11,7 @@ export async function encodeTimestampedAudio(buffer,muxer,signal) {
   const {supported} = await exportStage(() => AudioEncoder.isConfigSupported(config),signal,5000,
     'The browser did not report Opus support.');
   if (!supported) throw new Error('This browser cannot encode the mix as Opus.');
-  let header, failure, first, count = 0;
+  let header, failure, first, shift = 0, count = 0;
   const encoder = new AudioEncoder({
     output(chunk,metadata) {
       if (failure) return;
@@ -19,7 +19,14 @@ export async function encodeTimestampedAudio(buffer,muxer,signal) {
         const description = metadata?.decoderConfig?.description;
         if (description) header = new Uint8Array(description).slice();
         first ??= chunk.timestamp;
-        if (Math.abs(chunk.timestamp-first-count*packetMicros) > 1 ||
+        // Firefox reports packet zero at the input start and subsequent packets
+        // on a priming-adjusted timeline. WebM signals that delay separately.
+        if (count === 1 && header?.length >= 12) {
+          const preSkip = new DataView(header.buffer).getUint16(10,true);
+          const delayMicros = Math.round(preSkip*1e6/opusSampleRate);
+          if (Math.abs(chunk.timestamp-first-packetMicros+delayMicros) <= 1) shift = -delayMicros;
+        }
+        if ((count > 0 && Math.abs(chunk.timestamp-first-count*packetMicros-shift) > 1) ||
             (chunk.duration != null && chunk.duration !== packetMicros)) {
           throw new Error('The Opus encoder returned an unexpected packet timeline.');
         }

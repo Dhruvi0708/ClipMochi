@@ -83,7 +83,7 @@ The sample walkthrough opens a separate project, checks reduced motion, imports 
 
 The timestamp-export case encodes two generated color shots, seeks the actual WebM to both timestamps, and checks decoded pixels. Chromium and Firefox passed locally. Windows WebKit skipped the case because its runtime lacked a VP8 WebCodecs encoder. The separate audio-export scenario verifies that the option falls back to real-time recording and retains an audio track.
 
-The timestamped audio test exports a generated narration clip with a known timeline offset. It decodes the actual WebM, checks the visual and audible tracks, and measures the opening and closing silence, active audio, and duration. It also checks rendered-mix peak reporting. A unit fixture exercises full-scale frame counting across stereo channels.
+The timestamped audio test exports a generated narration clip with a known timeline offset. It decodes the actual WebM, checks the visual and audible tracks, and measures the opening and closing silence, active audio, and duration. It exercises both input-relative timestamps and Firefox's priming-adjusted packet timestamps. It also checks rendered-mix peak reporting. A unit fixture exercises full-scale frame counting across stereo channels.
 
 The translation test stubs the browser provider to verify the model-download consent, draft confirmation and undo flow across all engines. Unit tests cover round trips of authored WebVTT word timing. Language-pack and visual-model inference depends on installed browser capabilities and is outside these tests.
 
