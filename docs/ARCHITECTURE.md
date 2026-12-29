@@ -50,6 +50,8 @@ Milo's local command registry maps bounded phrases to explicit clip operations. 
 
 The local audio scan derives a bounded peak envelope and RMS/peak gain suggestion from the same windows used for quiet suggestions. Multitrack voice recording writes a clip and asset through one editor history update. Caption animations use cue-relative time in both compositors. Karaoke uses evenly distributed estimated word positions and leaves cue timing and subtitle files intact.
 
+The optional WebCodecs path paints each frame from the multitrack compositor at an explicit timeline timestamp and writes VP8 frames to a WebM container with indexed keyframe clusters. It bounds encoding queues, waits and encoded output, and closes frames and encoder handles. Audio cuts and unsupported exports use the real-time recorder. [WebCodecs specification](https://www.w3.org/TR/webcodecs/) · [WebM container guidelines](https://www.webmproject.org/docs/container/)
+
 ## Preview performance and proxy storage
 
 The multitrack compositor maps each clip through `clip-source-time.mjs` before it resolves a source frame. Originally it sought a separate decoder for each active video clip on every new source time. Reverse seeks decoded earlier sections again, layered clips repeated the work, and a newer scrub still waited for an obsolete request. Studio now cancels superseded still-frame requests and resolves proxy frames before opening an original decoder. The same clip mapping still controls transforms, masks, keyframes and export.

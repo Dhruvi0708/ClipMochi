@@ -207,6 +207,35 @@ test('recovers timeline, subtitle and mix edits after an interrupted write',asyn
   await expect(reopened.locator('#save-status')).toHaveText('Saved on this device.');
 });
 
+test('encodes silent multitrack frames at explicit timestamps when VP8 WebCodecs is available',async ({page}) => {
+  await studioProject(page,'Timestamp test');
+  const supported = await page.evaluate(async () => {
+    if (!globalThis.VideoEncoder || !globalThis.VideoFrame) return false;
+    return (await VideoEncoder.isConfigSupported({
+      codec:'vp8',width:854,height:480,bitrate:1200000,framerate:30,latencyMode:'quality'
+    })).supported;
+  });
+  test.skip(!supported,'This runtime has no VP8 WebCodecs encoder.');
+  await addPhoto(page,'Red still.png','#ff0000');
+  await addPhoto(page,'Blue still.png','#0000ff');
+  const lengths = page.getByLabel('Length (s)',{exact:true});
+  for (const field of await lengths.all()) {
+    await field.fill('1');
+    await field.press('Tab');
+  }
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await page.locator('#resolution').selectOption('480');
+  await page.getByRole('combobox',{name:'Export timing'}).selectOption('timestamp');
+  const {name,bytes} = await downloadFrom(page,'Download video');
+  expect(name).toMatch(/\.webm$/);
+  await expect(page.locator('#status')).toContainText('Timestamp-based');
+  const [first] = await outputPixels(page,bytes,[[.5,.5]],'video/webm',.25);
+  const [second] = await outputPixels(page,bytes,[[.5,.5]],'video/webm',1.25);
+  expect(first[0]-first[2]).toBeGreaterThan(120);
+  expect(second[2]-second[0]).toBeGreaterThan(120);
+  await expect(page.getByRole('button',{name:'Watch finished film'})).toBeVisible();
+});
+
 test('opens a separate crew sample and imports and exports WebVTT captions',async ({page}) => {
   await studioProject(page,'Keep my project');
   const original = page.url();
@@ -701,6 +730,7 @@ test('records a multitrack video with an audio stream and selected output dimens
   await row.getByRole('button',{name:'Add clip to Text'}).click();
   await page.locator('#resolution').selectOption('480');
   await page.locator('#ratio').selectOption('square');
+  await page.locator('#export-timing').selectOption('timestamp');
   const diagnostics = [];
   page.on('pageerror',error => diagnostics.push('page error: ' + error.message));
   await page.evaluate(() => {
@@ -760,6 +790,7 @@ test('records a multitrack video with an audio stream and selected output dimens
   expect(video.name).toMatch(/\.(mp4|webm)$/);
   expect(video.bytes.length).toBeGreaterThan(500);
   await expect(page.locator('#status')).toContainText('480 × 480 px');
+  await expect(page.locator('#status')).toContainText('Real-time fallback');
   expect(await page.evaluate(() => window.recordedAudio.at(-1))).toBe(1);
 });
 

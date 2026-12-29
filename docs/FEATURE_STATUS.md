@@ -23,6 +23,7 @@ This inventory distinguishes working entry points seen in the source from capabi
 - Milo Film Director adds guided local storyboards, editable order, source previews, confirmed timeline commands, and an optional capture-order draft. In Co-Pilot, “suggest B-roll” matches the current caption to unused sources by name and notes.
 - Multitrack recordings add narration at the playhead. Clip audio review shows a seekable waveform and an optional volume correction. Captions support WebVTT import, fade and rise, estimated karaoke highlighting for Latin text, and installed local voice previews.
 - Studio's crew reflects real import, analysis and rendering progress, opens an independent sample cut, and can preview a finished video.
+- Silent multitrack cuts up to two minutes can use explicit frame timestamps in WebM on supported browsers. Mixed audio, MP4, and unsupported configurations use the existing real-time recorder when available.
 
 ## Partial implementations
 
@@ -30,7 +31,7 @@ This inventory distinguishes working entry points seen in the source from capabi
 - Milo supports guided story planning, confirmed proposals and a limited registry of edit commands. Persistent conversation, rendered proposal comparisons and provider integration remain open.
 - Saved versions preserve project snapshots. Per-session edit history has a 30-step limit. A newly added file needs an IndexedDB commit before it can be recovered after an interruption.
 - The homepage and Studio use the animated crew. More contextual lessons and richer character choreography remain open.
-- Multitrack video is recorded in real time. The browser can drop late frames, and available formats and audio decoding depend on its codec support. Reversed and ramped video clips mute their source audio. Independent music and narration remain available. Sequential mode provides transitions, rough-cut tools and speech transcription. Deterministic video encoding and advanced multitrack transitions are planned.
+- Real-time exports can drop late frames, and available formats and audio decoding depend on browser codec support. Reversed and ramped video clips mute their source audio. Independent music and narration remain available. Sequential mode provides basic transitions, rough-cut tools and speech transcription.
 
 ## Planned
 

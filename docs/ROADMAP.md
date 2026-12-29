@@ -35,7 +35,8 @@ Deployment cutover is a separate approval. The current static Site still uses it
 - [x] Multitrack grading includes primary controls, RGB curves, tonal color controls, built-in presets and bounded 3D LUT import.
 - [x] Add local quiet-section edits, measured photo enhancement, solid-color keying, animated photo collages and clip shortcuts.
 - [x] Add sampled short-clip stabilization and edge-based visual-focus reframing.
-- [ ] Semantic subject tracking and timestamp-driven encoding remain open.
+- [x] Timestamp-driven WebM encoding for short silent cuts with real-time fallback.
+- [ ] Semantic subject tracking and timestamp-driven audio export remain open.
 
 ## Remaining milestones in implementation order
 

@@ -130,6 +130,8 @@
     <div><label for="frame-rate">Frame rate</label><select id="frame-rate" disabled><option value="24">24 fps</option><option value="30" selected>30 fps</option></select></div>
   </div>
   <label for="video-format">File format</label><select id="video-format" disabled><option value="auto">Browser default</option><option value="mp4">MP4</option><option value="webm">WebM</option></select>
+  <label for="export-timing">Export timing</label><select id="export-timing" disabled><option value="realtime">Real-time recording</option><option value="timestamp">Timestamp-based WebM when supported</option></select>
+  <p class="hint">Timestamp-based export supports silent multitrack cuts up to two minutes. Other exports use real-time recording.</p>
   <label for="video-quality">Quality</label><select id="video-quality" disabled><option value="compact">Smaller file</option><option value="balanced" selected>Balanced</option><option value="detail">Higher detail</option></select>
   <p class="hint" id="output-size"></p>
 </fieldset>

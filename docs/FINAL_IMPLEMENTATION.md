@@ -10,7 +10,8 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 - [x] Sampled camera-motion stabilization for short sources and estimated visual-focus reframing, saved as source-time metadata.
 - [ ] General semantic subject detection, longer stabilization and background segmentation.
 - [x] Sparse five-minute proxies that retain the existing per-profile frame and byte budgets.
-- [ ] Large-project profiling and deterministic encoding with real-time fallback.
+- [x] Opt-in frame-timestamp WebM export for supported silent cuts with a bounded real-time fallback.
+- [ ] Large-project profiling and timestamp-based audio multiplexing.
 
 ## 2 · Footage understanding
 

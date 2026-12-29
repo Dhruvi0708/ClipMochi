@@ -37,6 +37,7 @@ import {connectPreviewPerformance} from './preview-performance.mjs';
 import {audibleClips,prepareMultitrackAudio,renderMultitrackWav} from './multitrack-audio.mjs';
 import {playComposition,recordComposition} from './multitrack-video.mjs';
 import {exportStage} from './export-deadline.mjs';
+import {encodeDeterministicVideo} from './deterministic-video.mjs';
 import {connectPreviewTransform} from './preview-transform.mjs';
 import {waveDuration} from './project/wave-duration.mjs';
 
@@ -88,7 +89,7 @@ let saveSequence = 0;
 const status = message => { byId('status').textContent = message; };
 const crew = connectStudioCrew();
 const fields = ['title', 'prompt', 'style', 'ratio'];
-const outputFields = ['clip-volume','music-volume','transition','resolution','frame-rate','video-format','video-quality','narration-volume','narration-start'];
+const outputFields = ['clip-volume','music-volume','transition','resolution','frame-rate','video-format','export-timing','video-quality','narration-volume','narration-start'];
 const curve = connectEmotionCurve(save);
 
 function activeCurve() {
@@ -1544,11 +1545,30 @@ async function playMultitrack(record) {
     const options = {duration,paint,signal,progress,audioContext,entries,levels,fps:Number(byId('frame-rate').value)};
     const note = skipped ? ' · ' + skipped + ' audio clip(s) could not be decoded' : '';
     if (record) {
-      const {file,format} = await recordComposition({...options,canvas:screen,
-        choice:byId('video-format').value,bitrate:videoBitrate(resolution,byId('video-quality').value,ratio),
-        retry:format => status('Restarting export in ' + format.toUpperCase() + '…')});
+      const choice = byId('video-format').value;
+      const bitrate = videoBitrate(resolution,byId('video-quality').value,ratio);
+      const exact = byId('export-timing').value === 'timestamp';
+      let file, format, fallback = '';
+      if (exact) {
+        if (entries.length || choice === 'mp4') fallback = 'Timestamp-based WebM supports silent cuts and WebM output.';
+        else {
+          try {
+            file = await encodeDeterministicVideo({...options,canvas:screen,bitrate});
+            format = 'webm';
+          } catch (error) {
+            signal.throwIfAborted();
+            fallback = error.message;
+          }
+        }
+      }
+      if (!file) {
+        if (fallback) status(fallback+' Switching to real-time recording…');
+        ({file,format} = await recordComposition({...options,canvas:screen,choice,bitrate,
+          retry:format => status('Restarting export in ' + format.toUpperCase() + '…')}));
+      }
       downloadOutput(file,format);
-      status('Film ready · ' + format.toUpperCase() + ' · ' + width + ' × ' + height + ' px' + note);
+      const timing = exact ? fallback ? ' · Real-time fallback' : ' · Timestamp-based' : '';
+      status('Film ready · ' + format.toUpperCase() + ' · ' + width + ' × ' + height + ' px' + timing + note);
     } else {
       await playComposition({...options,from,destination:audioContext?.destination});
       status('Preview finished' + note + '.');
