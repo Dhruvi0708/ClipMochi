@@ -7,14 +7,16 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 - [x] Shared multitrack transitions with duration, easing, direction, overlap validation and optional source-audio crossfades.
 - [x] Shared multitrack grade controls, RGB curves, tonal color controls, built-in reusable presets and supported 3D LUT import.
 - [x] Local quiet-section suggestions, one-step non-ripple removal, photo enhancement, solid-color background keying, animated collages and additional clip keyboard shortcuts.
-- [ ] Stabilization, subject-aware reframing and general background segmentation.
+- [x] Sampled camera-motion stabilization for short sources and estimated visual-focus reframing, saved as source-time metadata.
+- [ ] General semantic subject detection, longer stabilization and background segmentation.
 - [x] Sparse five-minute proxies that retain the existing per-profile frame and byte budgets.
 - [ ] Large-project profiling and deterministic encoding with real-time fallback.
 
 ## 2 · Footage understanding
 
-- [ ] Reusable worker pipeline covering quality, scenes, motion, audio, perceptual duplicates, semantic tagging and analysis caching.
-- [ ] AI Video Critic with explanations, preview and reversible edits.
+- [x] Local worker pipeline with quality, scenes, motion, estimated focus, highlight ranking, perceptual similarity, progress, cancellation and session caching.
+- [x] Initial cut review with preview seeks and reversible exposure, repeat removal and splits.
+- [ ] Extend tagging, audio and speech classification, searchable metadata, mood/context estimates and review for audio clipping, framing and music balance.
 
 ## 3 · Milo
 

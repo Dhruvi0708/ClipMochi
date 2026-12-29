@@ -3,6 +3,7 @@ import {clipSourceTime,hasForwardAudio,setSpeedPoints,sourceDistance,trimSourceT
 import {defaultMask,validMask} from './clip-mask.mjs';
 import {reconcileTransitions,transitionPairs,validTransition} from './clip-transition.mjs';
 import {validGrade} from './color-grade.mjs';
+import {validMotionAssist} from './motion-assist.mjs';
 
 export const trackLabels = {
   video:'Video', photo:'Photo', overlay:'Overlay', text:'Text', music:'Music', narration:'Narration'
@@ -69,6 +70,8 @@ export function validateTimeline(timeline,project) {
           clip.length <= 0 || clip.start+clip.length > maxTime || clip.sourceStart < 0 ||
           !rates.includes(clip.rate) || !validSourceTiming(clip) || !validMask(clip) ||
           (clip.grade !== undefined && (!visualTrack(clip.kind) || !validGrade(clip.grade))) ||
+          (clip.motionAssist !== undefined && (!visualTrack(clip.kind) ||
+            !validMotionAssist(clip.motionAssist,assets.get(clip.mediaId)?.duration))) ||
           clip.sourceStart+sourceDistance(clip,clip.length) > maxTime || !validAnimation(clip)) fail();
       ids.add(clip.id);
       if (visualTrack(clip.kind)) {
@@ -244,6 +247,9 @@ export function editTimeline(timeline,operation,project) {
     } else if (type === 'clip-grade' && visualTrack(clip.kind)) {
       if (operation.values === undefined) delete clip.grade;
       else clip.grade = structuredClone(operation.values);
+    } else if (type === 'clip-motion-assist' && visualTrack(clip.kind)) {
+      if (operation.values === undefined) delete clip.motionAssist;
+      else clip.motionAssist = structuredClone(operation.values);
     } else if (type === 'clip-transition') {
       if (operation.values === undefined) delete clip.transition;
       else {

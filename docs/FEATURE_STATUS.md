@@ -19,6 +19,7 @@ This inventory distinguishes working entry points seen in the source from capabi
 - Multitrack transitions include cross-dissolve, dip to black, slide, push, zoom, blur, directional wipe and flash. The incoming clip inspector controls duration, easing, direction and optional source-audio crossfade.
 - Multitrack color grading includes primary adjustments, RGB curves, three tonal color controls, built-in presets and local import of standard-domain 3D .cube LUTs up to 17³.
 - The clip inspector offers measured photo enhancement, solid-color background keying and estimated quiet-range cuts on supported audio. Animated photo collages create editable keyframes on overlay tracks. Focused clips support boundary seeking, trim-to-playhead, and finer movement shortcuts.
+- Local footage review estimates brightness, softness, global motion and scene changes from bounded samples. It can compare analyzed source fingerprints and feed cut-review suggestions. Short clips support sampled camera-motion stabilization, and source-time focus estimates can reframe photo and video layers.
 
 ## Partial implementations
 

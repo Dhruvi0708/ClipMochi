@@ -31,6 +31,7 @@
   <form id="visual-search-form">
     <label for="visual-query">What do you want to find?</label>
     <input id="visual-query" type="search" maxlength="160" placeholder="Try “a dog running on the beach”" required disabled>
+    <label class="mix-check"><input type="checkbox" id="visual-model-consent"> Allow the local visual search model download</label>
     <div class="visual-actions">
       <button class="button secondary small" id="visual-submit" type="submit" disabled>Find scenes</button>
       <button class="button secondary small" id="visual-cancel" type="button" hidden>Cancel search</button>
@@ -39,6 +40,17 @@
   <p class="hint">Uses your photos and sampled video frames. The search runs on this device after the first model download.</p>
   <p class="hint" id="visual-status" role="status"></p>
   <ul id="visual-results" aria-label="Matching scenes"></ul>
+</details>
+<details class="visual-search" id="footage-analysis">
+  <summary>Review footage quality</summary>
+  <label for="analysis-source">Footage to review</label><select id="analysis-source"></select>
+  <div class="visual-actions">
+    <button class="button secondary small" id="analyze-source" type="button" disabled>Analyze source</button>
+    <button class="button secondary small" id="cancel-analysis" type="button" hidden>Cancel analysis</button>
+  </div>
+  <progress id="analysis-progress" aria-label="Footage analysis progress" max="1" value="0" hidden></progress>
+  <p class="hint" id="analysis-status" role="status"></p>
+  <ul id="analysis-results" aria-label="Footage review"></ul>
 </details>
 <label for="prompt">Direction for Milo</label><textarea id="prompt" rows="2" placeholder="Try “make it quick and fade out” or “put photos last”" disabled></textarea>
 <div class="fields"><div><label for="style">Style</label><select id="style" disabled><option value="memory">Memory Film</option><option value="cinematic">Cinematic</option><option value="energetic">Energetic</option><option value="aesthetic">Aesthetic</option><option value="travel">Travel Vlog</option><option value="professional">Professional</option><option value="celebration">Celebration</option><option value="devotional">Devotional</option><option value="vintage">Vintage</option></select></div><div><label for="ratio">Frame</label><select id="ratio" disabled><option value="wide">16:9 Landscape</option><option value="tall">9:16 Portrait</option><option value="square">1:1 Square</option><option value="portrait">4:5 Portrait</option><option value="classic">4:3 Classic</option><option value="cinema">21:9 Widescreen</option></select></div></div>
@@ -206,6 +218,12 @@
         <label>Collage duration (s) <input id="collage-duration" type="number" min="1" max="30" step=".1" value="3"></label>
         <button type="button" id="add-collage">Add collage at playhead</button>
       </div>
+    </details>
+    <details class="shot-appearance">
+      <summary>Review multitrack cut</summary>
+      <button type="button" id="review-cut">Check the timeline</button>
+      <p class="hint" id="cut-review-status" role="status"></p>
+      <ul id="cut-review-results" aria-label="Cut review"></ul>
     </details>
     <div id="multitrack-inspector" class="multitrack-tools"></div>
     <p class="hint">Drag clips or enter a start time. Arrow keys nudge a clip by 0.1 s. Press S to split or Delete to remove the focused clip. Use Ctrl or Command + Z to undo, and hold Shift to redo.</p>

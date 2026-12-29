@@ -110,16 +110,18 @@ export function compileGrade(grade) {
     const color = grade.wheels?.[key] ?? '#808080';
     return [1,3,5].map(index => (parseInt(color.slice(index,index+2),16)-128)/512);
   });
-  const exposureGain = 2**exposure;
   const contrastGain = 1+contrast/110;
+  const gain = contrastGain*2**exposure;
+  const lift = .5-.5*contrastGain;
+  const shadowGain = shadows/350;
+  const highlightGain = highlights/350;
+  const colorGain = 1+saturation/100;
+  const neutralGain = 1-colorGain;
+  const hasCurves = curves.some(Boolean);
+  const [shadowWheel,midWheel,highWheel] = wheels;
   const redShift = temperature/500+tint/1000;
   const greenShift = -tint/400;
   const blueShift = -temperature/500+tint/1000;
-  function channel(value,shift,index,low,mid,high) {
-    const adjusted = value*exposureGain;
-    const tone = (adjusted-.5)*contrastGain+.5+shift+shadows*low/350+highlights*high/350;
-    return tone+wheels[0][index]*low+wheels[1][index]*mid+wheels[2][index]*high;
-  }
   function lookup(r,g,b,index) {
     return lut.data[3*(r+lut.size*(g+lut.size*b))+index];
   }
@@ -130,7 +132,7 @@ export function compileGrade(grade) {
       let g = pixels[index+1]/255;
       let b = pixels[index+2]/255;
       if (keyColor) {
-        const distance = Math.hypot(r-keyColor[0],g-keyColor[1],b-keyColor[2])*100/Math.sqrt(3);
+        const distance = Math.sqrt((r-keyColor[0])**2+(g-keyColor[1])**2+(b-keyColor[2])**2)*100/Math.sqrt(3);
         pixels[index+3] *= clamp((distance-background.tolerance)/background.softness);
         if (!pixels[index+3]) continue;
       }
@@ -138,13 +140,23 @@ export function compileGrade(grade) {
       const low = (1-luma)**2;
       const high = luma*luma;
       const mid = 1-low-high;
-      r = channel(r,redShift,0,low,mid,high);
-      g = channel(g,greenShift,1,low,mid,high);
-      b = channel(b,blueShift,2,low,mid,high);
-      const gray = .2126*r+.7152*g+.0722*b;
-      r = clamp(r+(r-gray)*saturation/100);
-      g = clamp(g+(g-gray)*saturation/100);
-      b = clamp(b+(b-gray)*saturation/100);
+      const base = lift+shadowGain*low+highlightGain*high;
+      r = r*gain+base+redShift+shadowWheel[0]*low+midWheel[0]*mid+highWheel[0]*high;
+      g = g*gain+base+greenShift+shadowWheel[1]*low+midWheel[1]*mid+highWheel[1]*high;
+      b = b*gain+base+blueShift+shadowWheel[2]*low+midWheel[2]*mid+highWheel[2]*high;
+      const gray = neutralGain*(.2126*r+.7152*g+.0722*b);
+      r = colorGain*r+gray;
+      g = colorGain*g+gray;
+      b = colorGain*b+gray;
+      if (!hasCurves && !lut) {
+        pixels[index] = r*255;
+        pixels[index+1] = g*255;
+        pixels[index+2] = b*255;
+        continue;
+      }
+      r = clamp(r);
+      g = clamp(g);
+      b = clamp(b);
       const rr = curves[0]?.[Math.round(r*255)] ?? r;
       const gg = curves[1]?.[Math.round(g*255)] ?? g;
       const bb = curves[2]?.[Math.round(b*255)] ?? b;

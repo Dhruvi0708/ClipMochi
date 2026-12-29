@@ -4,6 +4,8 @@ import {clipInspector,keyframeMarkers} from './clip-inspector.mjs';
 import {transitionKinds,transitionEasings,transitionDirections,transitionPairs} from './project/clip-transition.mjs';
 import {hasForwardAudio} from './project/clip-source-time.mjs';
 import {scanClipSilence} from './multitrack-audio.mjs';
+import {motionSuggestions} from './project/motion-assist.mjs';
+import {reviewCut} from './project/cut-review.mjs';
 
 function element(tag,text,className) {
   const node = document.createElement(tag);
@@ -36,7 +38,7 @@ function fieldNumber(value,min = 0) {
   return input;
 }
 
-export function connectMultitrack({state,commit,toggle,seek,history,importAudio,onSelection}) {
+export function connectMultitrack({state,commit,toggle,seek,history,importAudio,onSelection,scanFootage,analysisFor}) {
   const byId = id => document.getElementById(id);
   const root = byId('multitrack-editor');
   const panel = byId('multitrack-workspace');
@@ -48,6 +50,10 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
   const collage = byId('photo-collage');
   const photoFields = [...collage.querySelectorAll('.collage-photo')];
   const addCollage = byId('add-collage');
+  const review = byId('review-cut');
+  const reviewStatus = byId('cut-review-status');
+  const reviewResults = byId('cut-review-results');
+  let reviewed;
   let collageOptions;
   let selection;
   let marker;
@@ -55,10 +61,31 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
   let renderedBusy;
   let updateProperties;
   let quietScan;
+  let motionScan;
   const inspectorPreferences = new Map();
   for (const [type,label] of Object.entries(trackLabels)) types.add(new Option(label,type));
   addCollage.addEventListener('click',() => edit({type:'add-collage',start:state().playhead,
     length:byId('collage-duration').valueAsNumber,assets:photoFields.map(field => field.value).filter(Boolean)}));
+  review.addEventListener('click',() => {
+    const {busy,timeline,project,captions} = state();
+    if (busy || !timeline?.enabled) return;
+    reviewed = timeline;
+    const issues = reviewCut(timeline,project.media,captions,analysisFor);
+    reviewResults.replaceChildren();
+    reviewStatus.textContent = issues.length ? `${issues.length} notes to review.` :
+      'The available checks found no issues. Analyze sources to include footage quality estimates.';
+    for (const {text,time,operation} of issues) {
+      const row = element('li',text+' ');
+      row.append(action('Preview','Preview at '+time.toFixed(2)+' seconds',() => seek(time)));
+      if (operation) {
+        const name = {'delete-clip':'Remove this clip','split':'Split at midpoint','clip-grade':'Apply exposure suggestion'}[operation.type];
+        row.append(action(name,name,() => {
+          if (state().timeline === reviewed && !state().busy) edit(operation);
+        }));
+      }
+      reviewResults.append(row);
+    }
+  });
 
   function updateCollage(media,busy) {
     const options = media.filter(asset => assetKind(asset) === 'photo').map(asset => [asset.id,mediaName(asset)]);
@@ -248,6 +275,53 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
     return section;
   }
 
+  function motionControls(track,clip,asset,busy) {
+    const section = element('details',undefined,'shot-appearance');
+    section.append(element('summary','Stabilization and reframing'));
+    const options = element('select');
+    options.add(new Option('Reframe on visual focus','focus'));
+    if (clip.kind === 'video' && asset.duration <= 15) {
+      options.add(new Option('Reduce camera movement','stabilize'));
+    }
+    options.value = clip.motionAssist?.mode ?? 'focus';
+    const disabled = busy || track.locked;
+    options.disabled = disabled;
+    const status = element('p','Estimates use sampled image edges and movement. Applying an estimate crops the frame.','hint');
+    status.setAttribute('role','status');
+    let draft;
+    const operation = {type:'clip-motion-assist',trackId:track.id,clipId:clip.id};
+    const apply = action('Apply motion estimate','Apply motion estimate',() => edit({...operation,values:draft}),true);
+    const cancel = action('Cancel estimate','Cancel motion estimate',() => motionScan?.abort());
+    const estimate = action('Estimate motion or focus','Estimate motion or focus',async () => {
+      const job = new AbortController();
+      motionScan = job;
+      const mode = options.value;
+      draft = undefined;
+      estimate.disabled = options.disabled = apply.disabled = true;
+      cancel.hidden = false;
+      status.textContent = 'Sampling the source…';
+      try {
+        const {frames} = await scanFootage(asset,job.signal,(done,count) => {
+          status.textContent = `Sampled ${done} of ${count} frames.`;
+        },mode === 'stabilize');
+        draft = motionSuggestions(frames,mode);
+        apply.disabled = false;
+        status.textContent = 'Estimate ready. Apply it to inspect the result in the preview.';
+      } catch (error) {
+        status.textContent = job.signal.aborted ? 'Estimate cancelled.' : error.message;
+      } finally {
+        if (motionScan === job) motionScan = undefined;
+        cancel.hidden = true;
+        estimate.disabled = options.disabled = false;
+      }
+    },disabled);
+    cancel.hidden = true;
+    options.addEventListener('change',() => { draft = undefined; apply.disabled = true; });
+    section.append(namedField('Motion assistance',options),estimate,cancel,apply,status);
+    if (clip.motionAssist) section.append(action('Remove motion assistance','Remove motion assistance',() => edit(operation),disabled));
+    return section;
+  }
+
   function setPosition(playhead) {
     if (marker) marker.style.left = (100*playhead/Number(marker.dataset.span)) + '%';
     updateProperties?.();
@@ -256,7 +330,6 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
 
   function selected() {
     const {timeline,project,playhead,busy} = state();
-    updateCollage(project.media,busy);
     if (!timeline?.enabled || !selection) return;
     const track = timeline.tracks.find(track => track.clips.some(clip => clip.id === selection));
     const clip = track?.clips.find(clip => clip.id === selection);
@@ -266,7 +339,15 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
 
   function render() {
     quietScan?.abort();
+    motionScan?.abort();
     const {timeline,project,playhead,busy} = state();
+    if (reviewed && reviewed !== timeline) {
+      reviewed = undefined;
+      reviewResults.replaceChildren();
+      reviewStatus.textContent = 'The cut changed. Run the review again for current suggestions.';
+    }
+    review.disabled = busy;
+    updateCollage(project.media,busy);
     const tab = byId('multitrack-toggle');
     const active = Boolean(timeline?.enabled);
     tab.textContent = active ? 'Switch to sequential editor' : 'Open multitrack editor';
@@ -413,7 +494,11 @@ export function connectMultitrack({state,commit,toggle,seek,history,importAudio,
         asset:assetMap.get(selectedClip.mediaId),edit,seek,busy,preferences:inspectorPreferences.get(selectedClip.id),refreshPreview:onSelection});
       updateProperties = properties.update;
       inspector.append(...clipControls(selectedTrack,selectedClip,timeline,busy),properties.panel);
-      if (visualTrack(selectedClip.kind)) inspector.append(transitionControls(selectedTrack,selectedClip,busy));
+      if (visualTrack(selectedClip.kind)) {
+        inspector.append(transitionControls(selectedTrack,selectedClip,busy));
+        const asset = assetMap.get(selectedClip.mediaId);
+        if (asset) inspector.append(motionControls(selectedTrack,selectedClip,asset,busy));
+      }
       if (['video','music','narration'].includes(selectedClip.kind) && hasForwardAudio(selectedClip)) {
         inspector.append(silenceControls(selectedTrack,selectedClip,project,busy));
       }

@@ -9,6 +9,7 @@ import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,videoBi
 import {readSrt,subtitleFile,subtitlesAt} from './subtitles.mjs';
 import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
 import {connectVisualSearch} from './visual-search.mjs';
+import {connectFootageAnalysis,createFootageAnalyzer} from './footage-analysis.mjs';
 import {connectShotTimeline} from './shot-timeline.mjs';
 import {appearanceControls,drawShotImage} from './shot-appearance.mjs';
 import {connectMediaDetails,findDuplicateMedia,mediaName} from './media-library.mjs';
@@ -424,9 +425,12 @@ async function analyze(file,folder) {
 }
 const mediaSearch = byId('media-search');
 const visualSearch = connectVisualSearch({openVisual,seek,assets:() => media,onAdd:addMediaToTimeline,setBusy});
+const footageAnalyzer = createFootageAnalyzer({openVisual,seek,releaseVisual});
+const footageReview = connectFootageAnalysis({assets:() => media,analyzer:footageAnalyzer});
 const shotTimeline = connectShotTimeline({seek:seekShot,reorder:moveShot});
 const multitrackUI = connectMultitrack({
-  state:() => ({timeline,project:{media,audioAssets},playhead,busy}),
+  state:() => ({timeline,project:{media,audioAssets},captions,playhead,busy}),
+  scanFootage:footageAnalyzer.scan,analysisFor:footageAnalyzer.lookup,
   seek:setPlayhead,history:restoreEdit,
   onSelection:() => previewTransform.update(),
   async importAudio(file,kind) {
@@ -691,6 +695,7 @@ function update() {
   requestFrame();
 }
 function renderLibrary() {
+  footageReview.sync();
   const library = byId('library');
   library.replaceChildren();
   const query = mediaSearch.value.trim().toLowerCase();

@@ -13,3 +13,5 @@ My Projects can archive a cut for later restoration. Permanent per-project delet
 ## Local color grading
 
 Imported .cube LUTs are parsed on the device. Validated color table values become part of the project and travel with its portable backup and named versions.
+
+Footage review transfers sampled pixels to a worker in the same browser. Quality metrics and visual fingerprints remain in a bounded session cache. Applied motion estimates are saved with project edits. Visual search asks for permission before it starts its model download.

@@ -8,6 +8,7 @@ import {createFrameCache,decodeProxyFrame,previewResolution,proxyDimensions,prox
 import {configuredTransitions} from './project/clip-transition.mjs';
 import {createTransitionRenderer} from './multitrack-transitions.mjs';
 import {compileGrade} from './project/color-grade.mjs';
+import {motionAt} from './project/motion-assist.mjs';
 
 export function releaseVisual(element) {
   if (element instanceof HTMLMediaElement) {
@@ -134,8 +135,9 @@ export function createMultitrackComposition({timeline,media,preset,captions,subt
         if (pair && time < pair.end && samples.has(pair.outgoing.id)) transitions.set(id,pair);
       }
       const outgoingIds = new Set([...transitions.values()].map(pair => pair.outgoing.id));
-      function paintClip(target,{clip,offset,element}) {
+      function paintClip(target,{clip,offset,element,sourceTime}) {
         const shot = {...clip.appearance,length:clip.length};
+        if (clip.motionAssist) shot.motionAdjustment = motionAt(clip.motionAssist,sourceTime);
         const transform = visualTransform(clip,offset);
         const activeDraft = draft?.clipId === clip.id ? draft : undefined;
         if (activeDraft?.values) Object.assign(transform,activeDraft.values);

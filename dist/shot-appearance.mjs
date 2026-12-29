@@ -54,14 +54,15 @@ export function appearanceControls(shot,onChange,framingControls) {
 }
 
 export function shotGeometry(width,height,sourceWidth,sourceHeight,shot,offset) {
-  const {fit,rotation = 0} = shot;
+  const {rotation = 0,motionAdjustment} = shot;
   const [frameScale,frameX,frameY] = animatedFraming(shot,offset);
   const swap = rotation % 180 !== 0;
   const factorX = width/(swap ? sourceHeight : sourceWidth);
   const factorY = height/(swap ? sourceWidth : sourceHeight);
-  const base = fit === 'cover' ? Math.max(factorX,factorY) : Math.min(factorX,factorY);
-  const w = sourceWidth*base*frameScale/100;
-  const h = sourceHeight*base*frameScale/100;
+  const base = shot.fit === 'cover' || motionAdjustment?.cover ? Math.max(factorX,factorY) : Math.min(factorX,factorY);
+  const zoom = motionAdjustment?.zoom ?? 1;
+  const w = sourceWidth*base*frameScale*zoom/100;
+  const h = sourceHeight*base*frameScale*zoom/100;
   const travelX = Math.abs(width-(swap ? h : w))/2;
   const travelY = Math.abs(height-(swap ? w : h))/2;
   return {w,h,x:travelX*frameX/100,y:travelY*frameY/100,rotation};
@@ -89,6 +90,7 @@ export function drawShotImage(context,visual,shot,preset,opacity,offset = 0,back
   context.translate(width/2+x,height/2+y);
   context.rotate(rotation*Math.PI/180);
   if (flip) context.scale(-1,1);
+  if (shot.motionAdjustment) context.translate(shot.motionAdjustment.x*w,shot.motionAdjustment.y*h);
   context.drawImage(visual,-w/2,-h/2,w,h);
   context.restore();
   if (effect === 'vignette') {

@@ -207,6 +207,46 @@ test('recovers timeline, subtitle and mix edits after an interrupted write',asyn
   await expect(reopened.locator('#save-status')).toHaveText('Saved on this device.');
 });
 
+test('analyzes a generated photo locally and applies a reversible focus crop',async ({page}) => {
+  await studioProject(page,'Focus review');
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 72;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#090909';
+    context.fillRect(0,0,128,72);
+    context.fillStyle = '#fff';
+    for (let x = 76; x < 115; x += 6) context.fillRect(x,18,3,36);
+    return canvas.toDataURL().split(',')[1];
+  });
+  await page.locator('#media').setInputFiles({name:'Focus.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await page.getByRole('button',{name:'Add Focus.png to timeline',exact:true}).click();
+  await page.getByText('Review footage quality',{exact:true}).click();
+  await page.getByRole('button',{name:'Analyze source',exact:true}).click();
+  await expect(page.locator('#analysis-status')).toHaveText('Analyzed 1 sampled frame.');
+  await expect(page.getByRole('list',{name:'Footage review'})).toContainText('Brightness');
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await page.getByText('Review multitrack cut',{exact:true}).click();
+  await page.getByRole('button',{name:'Check the timeline'}).click();
+  await expect(page.getByRole('list',{name:'Cut review'})).toContainText('very dark');
+  await page.getByRole('button',{name:'Apply exposure suggestion'}).click();
+  const exposure = await readBackup(new Blob([(await downloadBackup(page)).bytes]));
+  expect(exposure.project.timeline.tracks[0].clips[0].grade.exposure).toBe(.35);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await page.getByRole('button',{name:/Focus.png at/}).click();
+  await page.getByText('Stabilization and reframing',{exact:true}).click();
+  await page.getByRole('button',{name:'Estimate motion or focus'}).click();
+  await page.getByRole('button',{name:'Apply motion estimate'}).click();
+  const backup = await readBackup(new Blob([(await downloadBackup(page)).bytes]));
+  const {motionAssist} = backup.project.timeline.tracks[0].clips[0];
+  expect(motionAssist.mode).toBe('focus');
+  expect(motionAssist.points[0][1]).toBeLessThan(-.04);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  const reverted = await readBackup(new Blob([(await downloadBackup(page)).bytes]));
+  expect(reverted.project.timeline.tracks[0].clips[0].motionAssist).toBeUndefined();
+});
+
 test('renders multitrack transitions in preview and PNG and saves undoable settings',async ({page}) => {
   test.setTimeout(90000);
   await studioProject(page,'Transition film');

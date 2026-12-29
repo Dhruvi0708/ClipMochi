@@ -138,6 +138,10 @@ export function connectVisualSearch({openVisual,seek,assets,onAdd,setBusy}) {
     event.preventDefault();
     const description = query.value.trim();
     if (job || submit.disabled || !description) return;
+    if (!document.getElementById('visual-model-consent').checked) {
+      status.textContent = 'Allow the model download to start visual search. Footage stays on this device.';
+      return;
+    }
     const items = assets();
     if (!items.length) return;
     job = new AbortController();
