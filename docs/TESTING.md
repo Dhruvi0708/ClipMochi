@@ -81,7 +81,7 @@ A guided-planning scenario verifies storyboard reordering, confirmation, undo an
 
 The sample walkthrough opens a separate project, checks reduced motion, imports and re-exports WebVTT, backs up caption style, and verifies that the original project still opens. The generated WAV regression checks waveform, level suggestion, cut boundaries and undo. Native microphone permission and installed voices depend on the device.
 
-Timestamped video tests encode two generated color shots, seek the actual WebM and MP4 to both timestamps, and check decoded pixels. Native tests probe the required encoder configuration. The separate fallback scenario verifies real-time recording retains an audio track.
+Timestamped video tests encode two generated color shots and check decoded pixels at both timestamps. The MP4 tests demux the downloaded file and decode its H.264 packets directly, which avoids depending on paused media element readback in headless WebKit. Native tests probe the required encoder configuration. The separate fallback scenario verifies real-time recording retains an audio track.
 
 The timestamped audio tests export a generated narration clip with a known timeline offset. They decode both containers on supported browsers and measure opening and closing silence, active audio and duration. Chromium on Windows exercised H.264 with AAC. Firefox on Windows exercised both video formats and Opus audio. Unit tests cover stereo clipping counts and an intersample overload with no clipped samples.
 

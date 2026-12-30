@@ -1,6 +1,7 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import {randomBytes} from 'node:crypto';
 import {expect,test} from '@playwright/test';
+import {BufferSource,EncodedPacketSink,Input,Mp4InputFormat} from 'mediabunny';
 import {readBackup} from '../../dist/project/backup.mjs';
 
 async function photo(page,name,color) {
@@ -300,8 +301,10 @@ for (const format of ['webm','mp4']) test(`encodes silent multitrack ${format} f
   ]);
   expect(name.endsWith('.'+format)).toBe(true);
   if (format === 'mp4') expect(bytes.subarray(4,8).toString()).toBe('ftyp');
-  const [first] = await outputPixels(page,bytes,[[.5,.5]],'video/'+format,.25);
-  const [second] = await outputPixels(page,bytes,[[.5,.5]],'video/'+format,1.25);
+  const [first,second] = format === 'mp4' ? await timestampedMp4Pixels(page,bytes,[.25,1.25]) : [
+    (await outputPixels(page,bytes,[[.5,.5]],'video/webm',.25))[0],
+    (await outputPixels(page,bytes,[[.5,.5]],'video/webm',1.25))[0]
+  ];
   expect(first[0]-first[2]).toBeGreaterThan(120);
   expect(second[2]-second[0]).toBeGreaterThan(120);
   await expect(page.getByRole('button',{name:'Watch finished film'})).toBeVisible();
@@ -923,7 +926,8 @@ for (const format of ['webm','mp4']) test(`exports timestamp-based ${format} wit
   ]);
   expect(name.endsWith('.'+format)).toBe(true);
   expect(bytes.includes(Buffer.from(format === 'mp4' ? 'mp4a' : 'A_OPUS'))).toBe(true);
-  const [pixel] = await outputPixels(page,bytes,[[.5,.5]],'video/'+format,.8);
+  const [pixel] = format === 'mp4' ? await timestampedMp4Pixels(page,bytes,[.8]) :
+    await outputPixels(page,bytes,[[.5,.5]],'video/webm',.8);
   expect(pixel[0]-pixel[1]).toBeGreaterThan(80);
   const audio = await page.evaluate(async base64 => {
     const bytes = Uint8Array.from(atob(base64),character => character.charCodeAt(0));
@@ -1125,6 +1129,49 @@ test('restarts a failed recording from the beginning and releases capture tracks
 function previewPixels(page,points) {
   return page.locator('#screen').evaluate((canvas,samples) =>
     samples.map(([x,y]) => Array.from(canvas.getContext('2d').getImageData(canvas.width*x,canvas.height*y,1,1).data)),points);
+}
+
+async function timestampedMp4Pixels(page,bytes,times) {
+  // Read the encoded timeline directly. A paused HTML video in headless WebKit
+  // can expose an empty Canvas image even when the H.264 packets decode correctly.
+  const media = new Input({source:new BufferSource(bytes),formats:[new Mp4InputFormat()]});
+  try {
+    const track = await media.getPrimaryVideoTrack();
+    const config = await track.getDecoderConfig();
+    const packets = [];
+    for await (const packet of new EncodedPacketSink(track).packets()) {
+      packets.push({timestamp:packet.microsecondTimestamp,type:packet.type,data:Array.from(packet.data)});
+    }
+    const description = Array.from(new Uint8Array(config.description));
+    return await page.evaluate(async ({config,packets,times}) => {
+      const results = times.map(time => ({timestamp:time*1e6,distance:Infinity,pixel:null}));
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 16;
+      const context = canvas.getContext('2d',{willReadFrequently:true});
+      let failure;
+      const decoder = new VideoDecoder({output(frame) {
+        try {
+          for (const result of results) {
+            const distance = Math.abs(result.timestamp-frame.timestamp);
+            if (distance >= result.distance || distance > 18000) continue;
+            context.clearRect(0,0,16,16);
+            context.drawImage(frame,0,0,16,16);
+            result.pixel = Array.from(context.getImageData(8,8,1,1).data);
+            result.distance = distance;
+          }
+        } catch (error) { failure = error; }
+        finally { frame.close(); }
+      },error(error) { failure = error; }});
+      try {
+        decoder.configure({...config,description:Uint8Array.from(config.description)});
+        for (const packet of packets) decoder.decode(new EncodedVideoChunk({...packet,data:Uint8Array.from(packet.data)}));
+        await decoder.flush();
+        if (failure) throw failure;
+        if (results.some(result => !result.pixel)) throw new Error('No decoded MP4 frame at the requested timestamp.');
+        return results.map(result => result.pixel);
+      } finally { if (decoder.state !== 'closed') decoder.close(); }
+    },{config:{...config,description},packets,times});
+  } finally { media.dispose(); }
 }
 
 async function outputPixels(page,bytes,points,format = 'image/png',time = 0) {
