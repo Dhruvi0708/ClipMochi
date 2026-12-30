@@ -3,7 +3,7 @@ import {editingPreferences} from './project/editor-preferences.mjs';
 
 const sumLength = shots => shots.reduce((seconds,shot) => seconds+shot.length,0);
 
-export function connectMilo({state,plan,propose,apply,seek}) {
+export function connectMilo({state,plan,propose,apply,seek,compare}) {
   const get = id => document.getElementById(id);
   const mode = get('milo-mode');
   const guide = get('milo-guide');
@@ -14,6 +14,10 @@ export function connectMilo({state,plan,propose,apply,seek}) {
   const accept = get('milo-apply');
   const reject = get('milo-discard');
   const preview = get('milo-source-preview');
+  const compareButton = get('milo-compare-frames');
+  const comparison = get('milo-frames');
+  const comparisonTime = get('milo-frame-time');
+  const frames = [...comparison.querySelectorAll('canvas')];
   const profile = editingPreferences();
   const remember = get('milo-remember');
   const mood = get('milo-mood');
@@ -29,12 +33,16 @@ export function connectMilo({state,plan,propose,apply,seek}) {
   let planning = false;
   let planningController;
   let referenceOptions;
+  let recentClip;
+  let comparing;
 
   function clear() {
     generation++;
     planningController?.abort();
+    comparing?.abort();
     draft = undefined;
     result.hidden = true;
+    comparison.hidden = compareButton.hidden = true;
     board.replaceChildren();
     preview.replaceChildren();
   }
@@ -42,6 +50,7 @@ export function connectMilo({state,plan,propose,apply,seek}) {
   function response(text) { status.textContent = text; }
   function renderDraft() {
     result.hidden = false;
+    compareButton.hidden = !draft.operation;
     board.replaceChildren();
     if (!draft.shots) return;
     const duration = sumLength(draft.shots);
@@ -90,6 +99,8 @@ export function connectMilo({state,plan,propose,apply,seek}) {
     get('milo-create').disabled = planning || busy || !media.length || enabled;
     cancelPlanning.hidden = !planning;
     get('milo-send').disabled = busy;
+    compareButton.disabled = busy || Boolean(comparing);
+    if (busy && comparing) comparing.abort();
     accept.disabled = busy;
     get('milo-save-profile').disabled = busy || !remember.checked;
     const choices = media.map(asset => [asset.id,mediaName(asset)]);
@@ -152,7 +163,7 @@ export function connectMilo({state,plan,propose,apply,seek}) {
     if (state().busy || conversation.hidden) return;
     clear();
     try {
-      draft = propose(get('milo-message').value);
+      draft = propose(get('milo-message').value,recentClip);
       renderDraft();
       if (draft.operation) {
         get('milo-comparison').textContent = draft.description;
@@ -161,10 +172,27 @@ export function connectMilo({state,plan,propose,apply,seek}) {
       response(draft.description);
     } catch (error) { response(error.message); }
   });
+  compareButton.addEventListener('click',async () => {
+    if (!draft?.operation || state().busy || comparing) return;
+    comparison.hidden = true;
+    comparing = new AbortController();
+    const {signal} = comparing;
+    sync();
+    response('Rendering the current and proposed frames…');
+    try {
+      const time = await compare(draft,frames.map(canvas => canvas.getContext('2d')),signal);
+      signal.throwIfAborted();
+      comparisonTime.textContent = `Compared at ${time.toFixed(2)} s`;
+      comparison.hidden = false;
+      response('Frame comparison ready.');
+    } catch (error) { if (!signal.aborted) response(error.message); }
+    finally { comparing = undefined; sync(); }
+  });
   accept.addEventListener('click',() => {
     if (!draft || state().busy) return;
     try {
       apply(draft);
+      if (draft.operation?.clipId) recentClip = draft.operation.clipId;
       if (draft.mood) profile.learn(draft.mood,draft.ratio);
       clear();
       response('Edit applied. Use Undo to restore the previous cut.');

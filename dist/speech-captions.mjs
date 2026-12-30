@@ -1,7 +1,22 @@
 import {shotAudioLevel} from './shot-audio.mjs';
 import {shotRate} from './shot-timing.mjs';
 
-const sampleRate = 16000;
+export const speechSampleRate = 16000;
+const sampleRate = speechSampleRate;
+
+export function speechMix(buffer) {
+  if (!buffer) return;
+  const left = buffer.getChannelData(0);
+  const right = buffer.getChannelData(1);
+  const mono = new Float32Array(buffer.length);
+  let peak = 0;
+  for (let frame = 0; frame < mono.length; frame++) {
+    const value = (left[frame]+right[frame])/2;
+    mono[frame] = value;
+    peak = Math.max(peak,Math.abs(value));
+  }
+  return peak > .0001 ? mono : undefined;
+}
 
 export async function collectSpeech(shots,media,signal,progress) {
   const duration = shots.reduce((total,shot) => total+shot.length,0);
@@ -53,7 +68,7 @@ export async function collectSpeech(shots,media,signal,progress) {
   return {audio:peak > .0001 ? audio : null,duration,skipped};
 }
 
-export function recognizeSpeech(audio,language,signal,onProgress) {
+export function recognizeSpeech(audio,language,signal,onProgress,wordTiming = false) {
   signal.throwIfAborted();
   return new Promise((resolve,reject) => {
     const worker = new Worker(new URL('./speech-worker.mjs',import.meta.url),{type:'module'});
@@ -67,13 +82,39 @@ export function recognizeSpeech(audio,language,signal,onProgress) {
     signal.addEventListener('abort',cancel,{once:true});
     worker.onmessage = ({data}) => {
       if (data.type === 'progress') onProgress(data.message);
-      if (data.type === 'result') finish(null,data.chunks);
+      if (data.type === 'result') finish(null,{chunks:data.chunks,wordTiming:data.wordTiming === true});
       if (data.type === 'error') finish(new Error(data.message));
     };
     worker.onerror = () => finish(new Error('The speech engine could not start in this browser.'));
     worker.onmessageerror = () => finish(new Error('The speech engine returned an unreadable result.'));
-    worker.postMessage({audio,language},[audio.buffer]);
+    worker.postMessage({audio,language,wordTiming},[audio.buffer]);
   });
+}
+
+export function timedWordCues(chunks,duration) {
+  const cues = [];
+  let group = [], end = 0, text = '';
+  function flush() {
+    if (!group.length) return;
+    const start = group[0];
+    const wordTiming = group.length > 1 && group.length === text.split(/\s+/u).length ? group : undefined;
+    cues.push({start,end,text,generated:true,...(wordTiming && {wordTiming})});
+    group = [];
+    text = '';
+    end = 0;
+  }
+  for (const word of timedCues(chunks,duration).sort((a,b) => a.start-b.start)) {
+    if (group.length && word.start > group.at(-1) &&
+        (word.start-end > .6 || word.end-group[0] > 4 || text.length+word.text.length > 55 || /[.!?।]$/u.test(text))) {
+      end = Math.min(end,word.start);
+      flush();
+    }
+    if (word.start !== group.at(-1)) group.push(word.start);
+    text += (text ? ' ' : '') + word.text;
+    end = Math.max(end,word.end);
+  }
+  flush();
+  return cues;
 }
 
 export function timedCues(chunks,duration) {
@@ -84,8 +125,10 @@ export function timedCues(chunks,duration) {
     if (!text || !Number.isFinite(start) || start >= duration) continue;
     const from = Math.max(0,start);
     const to = Math.min(duration,Number.isFinite(end) ? end : duration);
-    if (to <= from) continue;
-    cues.push({start:Math.round(from*1000)/1000,end:Math.round(to*1000)/1000,text,generated:true});
+    const roundedStart = Math.round(from*1000)/1000;
+    const roundedEnd = Math.round(to*1000)/1000;
+    if (roundedEnd <= roundedStart) continue;
+    cues.push({start:roundedStart,end:roundedEnd,text,generated:true});
   }
   return cues;
 }

@@ -1,8 +1,20 @@
 import {expect,it} from 'vitest';
+import {timedWordCues} from '../../dist/speech-captions.mjs';
 import {roughPlan,replaceShotSource} from '../../dist/creative-cuts.mjs';
 import {fadeThroughBlack,renderDimensions,supportedFormats} from '../../dist/export-settings.mjs';
 import {reviseCut} from '../../dist/cut-review.mjs';
 import {shotRate,sourceTime,animatedFraming} from '../../dist/shot-timing.mjs';
+
+it('groups model-aligned words into cues and keeps text when word starts are ambiguous',() => {
+  const chunks = [
+    {text:' Calm',timestamp:[0,.4]}, {text:' mornings.',timestamp:[.4,.8]},
+    {text:' A',timestamp:[1,1.3]}, {text:' quiet',timestamp:[1,1.5]}, {text:' evening',timestamp:[1.5,2.2]}
+  ];
+  expect(timedWordCues(chunks,2)).toEqual([
+    {start:0,end:.8,text:'Calm mornings.',wordTiming:[0,.4],generated:true},
+    {start:1,end:2,text:'A quiet evening',generated:true}
+  ]);
+});
 import {transitionDuration} from '../../dist/shot-transitions.mjs';
 import {readCaptions,readSrt,subtitleFile,subtitleTiming} from '../../dist/subtitles.mjs';
 import {translatedCues} from '../../dist/caption-translation.mjs';

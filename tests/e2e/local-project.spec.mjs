@@ -272,15 +272,16 @@ test('requires language download consent and applies a translated caption draft 
   expect(backup.project.captions[0].wordTiming).toEqual([.1,.7]);
 });
 
-test('encodes silent multitrack frames at explicit timestamps when VP8 WebCodecs is available',async ({page}) => {
+for (const format of ['webm','mp4']) test(`encodes silent multitrack ${format} frames at explicit timestamps`,async ({page}) => {
   await studioProject(page,'Timestamp test');
-  const supported = await page.evaluate(async () => {
+  const supported = await page.evaluate(async format => {
     if (!globalThis.VideoEncoder || !globalThis.VideoFrame) return false;
+    const codec = format === 'mp4' ? {codec:'avc1.42001f',avc:{format:'avc'}} : {codec:'vp8'};
     return (await VideoEncoder.isConfigSupported({
-      codec:'vp8',width:854,height:480,bitrate:1200000,framerate:30,latencyMode:'quality'
+      ...codec,width:854,height:480,bitrate:1927000,framerate:30,latencyMode:'quality'
     })).supported;
-  });
-  test.skip(!supported,'This runtime has no VP8 WebCodecs encoder.');
+  },format);
+  test.skip(!supported,`This runtime cannot encode ${format} with WebCodecs.`);
   await addPhoto(page,'Red still.png','#ff0000');
   await addPhoto(page,'Blue still.png','#0000ff');
   const lengths = page.getByLabel('Length (s)',{exact:true});
@@ -292,11 +293,15 @@ test('encodes silent multitrack frames at explicit timestamps when VP8 WebCodecs
   await expect(page.getByRole('button',{name:/Blue still.png at 1.00 seconds/})).toBeVisible();
   await page.locator('#resolution').selectOption('480');
   await page.getByRole('combobox',{name:'Export timing'}).selectOption('timestamp');
-  const {name,bytes} = await downloadFrom(page,'Download video');
-  expect(name).toMatch(/\.webm$/);
-  await expect(page.locator('#status')).toContainText('Timestamp-based');
-  const [first] = await outputPixels(page,bytes,[[.5,.5]],'video/webm',.25);
-  const [second] = await outputPixels(page,bytes,[[.5,.5]],'video/webm',1.25);
+  if (format === 'mp4') await page.locator('#video-format').selectOption(format);
+  const [{name,bytes}] = await Promise.all([
+    downloadFrom(page,'Download video'),
+    expect(page.locator('#status')).toContainText('Timestamp-based',{timeout:15000})
+  ]);
+  expect(name.endsWith('.'+format)).toBe(true);
+  if (format === 'mp4') expect(bytes.subarray(4,8).toString()).toBe('ftyp');
+  const [first] = await outputPixels(page,bytes,[[.5,.5]],'video/'+format,.25);
+  const [second] = await outputPixels(page,bytes,[[.5,.5]],'video/'+format,1.25);
   expect(first[0]-first[2]).toBeGreaterThan(120);
   expect(second[2]-second[0]).toBeGreaterThan(120);
   await expect(page.getByRole('button',{name:'Watch finished film'})).toBeVisible();
@@ -309,6 +314,9 @@ test('opens a separate crew sample and imports and exports WebVTT captions',asyn
   await expect(page.getByLabel('Project title',{exact:true})).toHaveValue('A day with the Mochi Crew');
   expect(page.url()).not.toBe(original);
   await expect(page.getByRole('list',{name:'Imported media'}).getByRole('listitem')).toHaveCount(3);
+  await page.getByText('Editing tip from Milo',{exact:true}).click();
+  await page.getByRole('button',{name:'Go to multitrack editor'}).click();
+  await expect(page.getByRole('button',{name:'Open multitrack editor'})).toBeFocused();
   const motion = await page.locator('#studio-crew img').evaluate(image => getComputedStyle(image).animationName);
   expect(motion).toBe('none');
   const vtt = 'WEBVTT\n\ncaption-one\n00:00.100 --> 00:01.800\nHello &amp; welcome\n';
@@ -332,6 +340,49 @@ test('opens a separate crew sample and imports and exports WebVTT captions',asyn
   await expect(page.getByLabel('Subtitle text',{exact:true})).toHaveValue('Hello & welcome');
   await page.goto(original);
   await expect(page.getByLabel('Project title',{exact:true})).toHaveValue('Keep my project');
+});
+
+test('generates multitrack captions from the offline mix and preserves model word timing',async ({page}) => {
+  await page.addInitScript(() => {
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      constructor(url,options) {
+        if (!String(url).includes('speech-worker')) { super(url,options); return; }
+        const code = `onmessage = ({data}) => {
+          if (!data.wordTiming || !data.audio.some(value => Math.abs(value) > .04)) {
+            postMessage({type:'error',message:'Missing the requested audio or word timing.'});
+            return;
+          }
+          postMessage({type:'result',wordTiming:true,chunks:[
+            {text:'Mochi',timestamp:[.25,.5]},{text:'morning!',timestamp:[.55,.9]}
+          ]});
+        };`;
+        const fixture = URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+        super(fixture,options);
+        this.addEventListener('message',() => URL.revokeObjectURL(fixture),{once:true});
+      }
+    };
+  });
+  await studioProject(page,'Caption timing');
+  await addPhoto(page,'Backdrop.png','#caaddd');
+  await page.getByRole('button',{name:'Open multitrack editor'}).click();
+  await addTone(page,'narration',440);
+  await page.getByLabel('Estimate word timing from speech').check();
+  const canRender = await page.evaluate(() => Boolean(window.OfflineAudioContext ?? window.webkitOfflineAudioContext));
+  await page.getByRole('button',{name:'Generate captions'}).click();
+  if (!canRender) {
+    await expect(page.locator('#speech-status')).toContainText('Offline audio rendering is unavailable');
+    await expect(page.getByRole('button',{name:'Generate captions'})).toBeEnabled();
+    return;
+  }
+  await expect(page.locator('#speech-status')).toContainText('Word timings are speech-model estimates');
+  await expect(page.getByLabel('Subtitle text',{exact:true})).toHaveValue('Mochi morning!');
+  const exported = await downloadFrom(page,'Download VTT');
+  expect(exported.bytes.toString()).toContain('Mochi <00:00:00.550>morning!');
+  const backedUp = await readBackup(new Blob([(await downloadBackup(page)).bytes]));
+  expect(backedUp.project.captions[0].wordTiming).toEqual([.25,.55]);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  await expect(page.getByLabel('Subtitle text',{exact:true})).toHaveCount(0);
 });
 
 test('confirms Milo storyboard and multitrack proposals and rejects locked edits',async ({page}) => {
@@ -362,8 +413,20 @@ test('confirms Milo storyboard and multitrack proposals and rejects locked edits
   await message.fill('move selected clip to 1 seconds');
   await propose.click();
   await expect(chip).toBeVisible();
+  await page.getByRole('button',{name:'Compare frames at playhead'}).click();
+  await expect(page.getByRole('region',{name:'Proposal frame comparison'})).toBeVisible();
+  const colors = await page.locator('#milo-frames canvas').evaluateAll(canvases => canvases.map(canvas =>
+    [...canvas.getContext('2d').getImageData(canvas.width/2,canvas.height/2,1,1).data.slice(0,3)]));
+  expect(colors[0][2]).toBeGreaterThan(110);
+  expect(colors[1][2]).toBeLessThan(110);
   await page.getByRole('button',{name:'Apply proposal',exact:true}).click();
   await expect(page.getByRole('button',{name:/Ending.png at 1.00 seconds/})).toBeVisible();
+  await page.getByRole('button',{name:/Opening.png at/}).click();
+  await message.fill('move it to 0.5 seconds');
+  await propose.click();
+  await page.getByRole('button',{name:'Apply proposal',exact:true}).click();
+  await expect(page.getByRole('button',{name:/Ending.png at 0.50 seconds/})).toBeVisible();
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
   await page.getByRole('button',{name:'Undo',exact:true}).click();
   await expect(chip).toBeVisible();
   await chip.click();
@@ -396,6 +459,10 @@ test('analyzes a generated photo locally and applies a reversible focus crop',as
   await page.getByRole('button',{name:'Analyze source',exact:true}).click();
   await expect(page.locator('#analysis-status')).toHaveText('Analyzed 1 sampled frame.');
   await expect(page.getByRole('list',{name:'Footage review'})).toContainText('Brightness');
+  await expect(page.getByRole('list',{name:'Footage review'})).toContainText('low light, neutral palette');
+  await page.locator('#media-search').fill('low light');
+  await expect(page.getByRole('button',{name:'Add Focus.png to timeline'})).toBeVisible();
+  await page.locator('#media-search').fill('');
   await page.getByRole('button',{name:'Open multitrack editor'}).click();
   await page.getByText('Review multitrack cut',{exact:true}).click();
   await page.getByRole('button',{name:'Check the timeline'}).click();
@@ -823,15 +890,18 @@ test('edits an inset by pointer and keyframes and matches the PNG at the same ti
   await expect(chip.locator('.keyframe-marker')).toHaveCount(2);
 });
 
-test('exports timestamp-based WebM with its rendered audio at the intended offset',async ({page}) => {
+for (const format of ['webm','mp4']) test(`exports timestamp-based ${format} with rendered audio at the intended offset`,async ({page}) => {
   test.setTimeout(90000);
   await studioProject(page,'Timestamped mix');
-  const supported = await page.evaluate(async () => window.AudioEncoder && window.AudioData &&
-    window.VideoEncoder && window.VideoFrame && (window.OfflineAudioContext ?? window.webkitOfflineAudioContext) &&
-    (await AudioEncoder.isConfigSupported({codec:'opus',sampleRate:48000,numberOfChannels:2,bitrate:128000,
-      opus:{frameDuration:20000}})).supported &&
-    (await VideoEncoder.isConfigSupported({codec:'vp8',width:480,height:480,bitrate:1200000,framerate:30})).supported);
-  test.skip(!supported,'Timestamped VP8 and Opus or offline mixing are unavailable.');
+  const supported = await page.evaluate(async format => {
+    if (!window.AudioEncoder || !window.AudioData || !window.VideoEncoder || !window.VideoFrame ||
+        !(window.OfflineAudioContext ?? window.webkitOfflineAudioContext)) return false;
+    const aac = format === 'mp4' ? {codec:'mp4a.40.2',aac:{format:'aac'}} : {codec:'opus',opus:{frameDuration:20000}};
+    const avc = format === 'mp4' ? {codec:'avc1.42001f',avc:{format:'avc'}} : {codec:'vp8'};
+    return (await AudioEncoder.isConfigSupported({...aac,sampleRate:48000,numberOfChannels:2,bitrate:128000})).supported &&
+      (await VideoEncoder.isConfigSupported({...avc,width:480,height:480,bitrate:1200000,framerate:30,latencyMode:'quality'})).supported;
+  },format);
+  test.skip(!supported,`Timestamped ${format} with audio is unavailable in this runtime.`);
   await addPhoto(page,'Backdrop.png','#cc2266');
   await page.getByLabel('Length (s)',{exact:true}).fill('2');
   await page.getByLabel('Length (s)',{exact:true}).press('Tab');
@@ -841,17 +911,19 @@ test('exports timestamp-based WebM with its rendered audio at the intended offse
   await page.getByText('Review multitrack cut',{exact:true}).click();
   await page.getByRole('button',{name:'Analyze rendered mix'}).click();
   await expect(page.locator('#mix-analysis-status')).toContainText('No sample frames reached full scale');
+  await expect(page.locator('#mix-analysis-status')).toContainText('dBTP');
   await expect(page.getByRole('button',{name:/Seek to peak at/})).toBeVisible();
   await page.locator('#resolution').selectOption('480');
   await page.locator('#ratio').selectOption('square');
   await page.locator('#export-timing').selectOption('timestamp');
+  if (format === 'mp4') await page.locator('#video-format').selectOption(format);
   const [{bytes,name}] = await Promise.all([
     downloadFrom(page,'Download video'),
     expect(page.locator('#status')).toContainText('Timestamp-based',{timeout:15000})
   ]);
-  expect(name).toMatch(/\.webm$/);
-  expect(bytes.includes(Buffer.from('A_OPUS'))).toBe(true);
-  const [pixel] = await outputPixels(page,bytes,[[.5,.5]],'video/webm',.8);
+  expect(name.endsWith('.'+format)).toBe(true);
+  expect(bytes.includes(Buffer.from(format === 'mp4' ? 'mp4a' : 'A_OPUS'))).toBe(true);
+  const [pixel] = await outputPixels(page,bytes,[[.5,.5]],'video/'+format,.8);
   expect(pixel[0]-pixel[1]).toBeGreaterThan(80);
   const audio = await page.evaluate(async base64 => {
     const bytes = Uint8Array.from(atob(base64),character => character.charCodeAt(0));

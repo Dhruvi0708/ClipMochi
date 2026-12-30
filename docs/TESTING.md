@@ -81,9 +81,9 @@ A guided-planning scenario verifies storyboard reordering, confirmation, undo an
 
 The sample walkthrough opens a separate project, checks reduced motion, imports and re-exports WebVTT, backs up caption style, and verifies that the original project still opens. The generated WAV regression checks waveform, level suggestion, cut boundaries and undo. Native microphone permission and installed voices depend on the device.
 
-The timestamp-export case encodes two generated color shots, seeks the actual WebM to both timestamps, and checks decoded pixels. Chromium and Firefox passed locally. Windows WebKit skipped the case because its runtime lacked a VP8 WebCodecs encoder. The separate audio-export scenario verifies that the option falls back to real-time recording and retains an audio track.
+Timestamped video tests encode two generated color shots, seek the actual WebM and MP4 to both timestamps, and check decoded pixels. Native tests probe the required encoder configuration. The separate fallback scenario verifies real-time recording retains an audio track.
 
-The timestamped audio test exports a generated narration clip with a known timeline offset. It decodes the actual WebM, checks the visual and audible tracks, and measures the opening and closing silence, active audio, and duration. It exercises both input-relative timestamps and Firefox's priming-adjusted packet timestamps. It also checks rendered-mix peak reporting. A unit fixture exercises full-scale frame counting across stereo channels.
+The timestamped audio tests export a generated narration clip with a known timeline offset. They decode both containers on supported browsers and measure opening and closing silence, active audio and duration. Chromium on Windows exercised H.264 with AAC. Firefox on Windows exercised both video formats and Opus audio. Unit tests cover stereo clipping counts and an intersample overload with no clipped samples.
 
 The translation test stubs the browser provider to verify the model-download consent, draft confirmation and undo flow across all engines. Unit tests cover round trips of authored WebVTT word timing. Language-pack and visual-model inference depends on installed browser capabilities and is outside these tests.
 
@@ -92,3 +92,5 @@ The title-card regression verifies timeline and caption alignment, supplied word
 Two Linux Chromium runs retried the reverse scrub after clearing proxies. The reduced-resolution original fallback now observes video-frame presentation after seeking before it caches a decoded frame. Proxy hits use their existing image decoder path.
 
 Pacing and audio-review regressions cover preset preview and undo, music gain at cut-relative positions, measured peak seek, and music-balance suggestions with track locks and mute.
+
+Milo's regression samples both sides of a rendered proposal comparison and verifies that a follow-up command resolves the prior clip from session context. The footage and sample regressions cover mood search and contextual tip focus. The caption regression uses a generated tone and a controlled speech-worker response to verify offline audio input, VTT word timing, backups and undo. If offline audio is unavailable, it verifies the error and editor recovery. A separate Windows Chromium run loaded the actual Whisper weights, transcribed a generated English WAV and returned aligned word timings.

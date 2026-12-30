@@ -25,3 +25,7 @@ Microphone recording starts after browser permission and stays in the current pr
 Caption translation checks the browser's on-device Translator API and asks for permission before downloading a language pack. Translation drafts remain in memory until accepted. [Chrome Translator documentation](https://developer.chrome.com/docs/ai/translator-api/)
 
 A draft from a named version is a new local project containing that version's edits and source assets.
+
+Timestamped export and mix peak analysis run in the browser. The MP4 muxer ships with the built app and needs no media uploads or encoder service.
+
+Milo's follow-up clip ID and measured visual mood tags stay in browser memory for the current session. Speech recognition may download model files. Editing audio and generated caption text stay in the browser.

@@ -1,9 +1,21 @@
+const lessons = {
+  import:['Choose photos or videos to start. Studio keeps the original files in your local project.','Go to media import','media'],
+  arrange:['Add shots in library order and create a rough cut. You can reorder or trim every shot.','Go to rough cut','cut'],
+  layers:['Open the multitrack editor to place titles and overlays above your main video.','Go to multitrack editor','multitrack-toggle'],
+  review:['Check the cut before exporting. Studio can suggest fixes and seek to the affected clips.','Open cut review','review-multitrack'],
+  export:['Choose a format and download a copy of your finished film. Your timeline remains editable.','Go to download','export']
+};
+
 export function connectStudioCrew() {
   const panel = document.getElementById('studio-crew');
   const message = document.getElementById('studio-crew-message');
   const progress = document.getElementById('studio-crew-progress');
   const reveal = document.getElementById('studio-crew-reveal');
   const film = document.getElementById('studio-crew-film');
+  const lesson = document.getElementById('crew-lesson');
+  const lessonText = document.getElementById('crew-lesson-text');
+  const lessonAction = document.getElementById('crew-lesson-action');
+  let lessonKey;
   let output;
   if ('IntersectionObserver' in globalThis) {
     new IntersectionObserver(([entry]) => { panel.dataset.offscreen = String(!entry.isIntersecting); }).observe(panel);
@@ -23,7 +35,25 @@ export function connectStudioCrew() {
       reveal.textContent = 'Watch finished film';
     }
   });
+  lessonAction.addEventListener('click',() => {
+    const target = document.getElementById(lessons[lessonKey][2]);
+    if (target instanceof HTMLDetailsElement) target.open = true;
+    const focus = target instanceof HTMLDetailsElement ? target.querySelector('summary') : target;
+    focus.focus();
+    if (document.activeElement !== focus) target.scrollIntoView({block:'center'});
+  });
   return {
+    guide({busy,mediaCount,duration,multitrack}) {
+      const key = !mediaCount ? 'import' : !duration ? 'arrange' : !multitrack ? 'layers' : output ? 'export' : 'review';
+      if (key !== lessonKey) {
+        lessonKey = key;
+        const [text,label] = lessons[key];
+        lessonText.textContent = text;
+        lessonAction.textContent = label;
+      }
+      lessonAction.disabled = busy;
+      lesson.hidden = false;
+    },
     stage(phase,text,value) {
       panel.dataset.phase = phase;
       if (text !== message.textContent) message.textContent = text;

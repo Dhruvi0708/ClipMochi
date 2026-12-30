@@ -23,6 +23,11 @@
     <button id="studio-sample" type="button" class="button secondary small">Open a sample project</button>
     <button id="studio-crew-reveal" type="button" class="button secondary small" hidden>Watch finished film</button>
   </div>
+  <details class="crew-lesson" id="crew-lesson" hidden>
+    <summary>Editing tip from Milo</summary>
+    <p id="crew-lesson-text" class="hint"></p>
+    <button id="crew-lesson-action" type="button" class="button secondary small"></button>
+  </details>
   <video id="studio-crew-film" controls playsinline preload="metadata" aria-label="Finished film preview" hidden></video>
 </section>
 <section class="section studio" id="studio"><div class="section-heading"><p class="overline">THE STUDIO</p><h2>Let’s make a film.</h2><p>Add your media, shape the timeline, and export your film.</p></div><div class="workspace">
@@ -95,6 +100,14 @@
     <p class="hint" id="milo-comparison"></p>
     <ol id="milo-board" aria-label="Proposed storyboard"></ol>
     <div id="milo-source-preview" class="milo-source-preview"></div>
+    <button type="button" id="milo-compare-frames" class="button secondary small" hidden>Compare frames at playhead</button>
+    <section id="milo-frames" aria-label="Proposal frame comparison" hidden>
+      <p id="milo-frame-time" class="hint"></p>
+      <div class="milo-frame-pair">
+        <figure><canvas role="img" aria-label="Current frame"></canvas><figcaption>Current frame</figcaption></figure>
+        <figure><canvas role="img" aria-label="Proposed frame"></canvas><figcaption>Proposed frame</figcaption></figure>
+      </div>
+    </section>
     <button type="button" id="milo-apply" class="button primary small">Apply proposal</button>
     <button type="button" id="milo-discard" class="button secondary small">Discard proposal</button>
   </div>
@@ -152,7 +165,7 @@
     <div><label for="frame-rate">Frame rate</label><select id="frame-rate" disabled><option value="24">24 fps</option><option value="30" selected>30 fps</option></select></div>
   </div>
   <label for="video-format">File format</label><select id="video-format" disabled><option value="auto">Browser default</option><option value="mp4">MP4</option><option value="webm">WebM</option></select>
-  <label for="export-timing">Export timing</label><select id="export-timing" disabled><option value="realtime">Real-time recording</option><option value="timestamp">Timestamp-based WebM when supported</option></select>
+  <label for="export-timing">Export timing</label><select id="export-timing" disabled><option value="realtime">Real-time recording</option><option value="timestamp">Timestamp-based when supported</option></select>
   <p class="hint">Timestamp-based export supports multitrack WebM cuts up to two minutes. Audio uses Opus when supported, with real-time recording available as a fallback.</p>
   <label for="video-quality">Quality</label><select id="video-quality" disabled><option value="compact">Smaller file</option><option value="balanced" selected>Balanced</option><option value="detail">Higher detail</option></select>
   <p class="hint" id="output-size"></p>
@@ -294,7 +307,7 @@
         <button type="button" id="add-collage">Add collage at playhead</button>
       </div>
     </details>
-    <details class="shot-appearance">
+    <details class="shot-appearance" id="review-multitrack">
       <summary>Review multitrack cut</summary>
       <button type="button" id="review-cut">Check the timeline</button>
       <button type="button" id="analyze-mix" disabled>Analyze rendered mix</button>
@@ -335,6 +348,7 @@
   <p class="hint">Set subtitle times in seconds from the start of the film.</p>
   <div class="speech-controls">
     <div><label for="caption-language">Spoken language</label><select id="caption-language"><option value="auto">Detect automatically</option><option value="english">English</option><option value="hindi">Hindi</option><option value="gujarati">Gujarati</option></select></div>
+    <label class="mix-check"><input id="caption-word-timing" type="checkbox"> Estimate word timing from speech</label>
     <button class="button primary" id="auto-captions" type="button" disabled>Generate captions</button>
     <button class="button secondary" id="cancel-captions" type="button" hidden>Cancel</button>
   </div>

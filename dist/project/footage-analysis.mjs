@@ -3,13 +3,14 @@ export const analysisHeight = 36;
 
 function metrics(bytes,width,height) {
   const luminance = new Float32Array(width*height);
-  let total = 0, dark = 0, bright = 0, coverage = 0;
+  let total = 0, dark = 0, bright = 0, coverage = 0, warmth = 0;
   for (let index = 0; index < luminance.length; index++) {
     const at = index*4;
     const value = (.2126*bytes[at]+.7152*bytes[at+1]+.0722*bytes[at+2])/255;
     luminance[index] = value;
     if (bytes[at+3] < 128) continue;
     total += value;
+    warmth += (bytes[at]-bytes[at+2])/255;
     coverage++;
     if (value < .06) dark++;
     if (value > .94) bright++;
@@ -41,7 +42,17 @@ function metrics(bytes,width,height) {
   }
   const hash = [...blocks].map((sum,index) => Number(sum/counts[index] >= brightness)).join('');
   return {brightness,dark:coverage ? dark/coverage : 0,bright:coverage ? bright/coverage : 0,
-    detail,coverage:coverage/luminance.length,focus,hash,luminance};
+    detail,coverage:coverage/luminance.length,warmth:coverage ? warmth/coverage : 0,focus,hash,luminance};
+}
+
+export function visualMood(frames) {
+  const usable = frames.filter(frame => frame.coverage >= .5);
+  if (!usable.length) return [];
+  const average = key => usable.reduce((sum,frame) => sum+frame[key],0)/usable.length;
+  const light = average('brightness');
+  const warmth = average('warmth');
+  return [light < .32 ? 'low light' : light > .68 ? 'bright' : 'balanced light',
+    warmth > .09 ? 'warm palette' : warmth < -.09 ? 'cool palette' : 'neutral palette'];
 }
 
 function motion(before,after,width,height) {
@@ -84,7 +95,7 @@ export function analyzeFrames(samples) {
     if (!best || frame.score > best.score) best = frame;
     previous = luminance;
   }
-  return {frames,scenes,highlight:best?.time ?? 0,hash:best?.hash};
+  return {frames,scenes,highlight:best?.time ?? 0,hash:best?.hash,mood:visualMood(frames)};
 }
 
 export function hashDistance(a,b) {

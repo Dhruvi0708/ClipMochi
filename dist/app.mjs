@@ -7,7 +7,7 @@ import {readProject,saveProject,saveVersion,projectVersions,restoreVersion,readP
   createAlternateProject,createProjectDraft,readProjectArchive,studioLink} from './projects-store.mjs';
 import {previewFrames,renderDimensions,supportedFormats,fadeThroughBlack,videoBitrate} from './export-settings.mjs';
 import {readCaptions,subtitleFile,subtitlesAt,subtitleTiming} from './subtitles.mjs';
-import {collectSpeech,recognizeSpeech,timedCues} from './speech-captions.mjs';
+import {collectSpeech,recognizeSpeech,speechMix,speechSampleRate,timedCues,timedWordCues} from './speech-captions.mjs';
 import {connectVisualSearch} from './visual-search.mjs';
 import {connectFootageAnalysis,createFootageAnalyzer} from './footage-analysis.mjs';
 import {connectMilo} from './milo-director.mjs';
@@ -39,7 +39,6 @@ import {createMultitrackComposition,releaseVisual} from './multitrack-preview.mj
 import {connectPreviewPerformance} from './preview-performance.mjs';
 import {audibleClips,prepareMultitrackAudio,renderMultitrackMix,renderMultitrackWav} from './multitrack-audio.mjs';
 import {measureRenderedMix} from './project/rendered-mix-peaks.mjs';
-import {opusSampleRate} from './timestamp-audio.mjs';
 import {playComposition,recordComposition} from './multitrack-video.mjs';
 import {exportStage} from './export-deadline.mjs';
 import {encodeDeterministicVideo} from './deterministic-video.mjs';
@@ -94,7 +93,7 @@ let saveSequence = 0;
 const status = message => { byId('status').textContent = message; };
 const crew = connectStudioCrew();
 const fields = ['title', 'prompt', 'style', 'ratio'];
-const outputFields = ['clip-volume','music-volume','transition','resolution','frame-rate','video-format','export-timing','video-quality','narration-volume','narration-start'];
+const outputFields = ['clip-volume','music-volume','transition','resolution','frame-rate','export-timing','video-format','video-quality','narration-volume','narration-start'];
 const curve = connectEmotionCurve(save);
 
 function activeCurve() {
@@ -190,8 +189,15 @@ function updateOutputDetails() {
   byId('narration-track').hidden = !narration;
   byId('narration-name').textContent = narration?.name || '';
 }
+function refreshVideoFormats() {
+  const timestampMP4 = timeline?.enabled && byId('export-timing').value === 'timestamp' && typeof VideoEncoder === 'function';
+  for (const option of byId('video-format').options) {
+    if (option.value !== 'auto') option.disabled = !formats.has(option.value) && !(timestampMP4 && option.value === 'mp4');
+  }
+}
 function controls() {
   const advanced = Boolean(timeline?.enabled);
+  refreshVideoFormats();
   byId('cut').disabled = busy || advanced || !media.length;
   byId('analyze-beats').disabled = busy || !soundtrack;
   byId('snap-beats').disabled = busy || advanced || shots.length < 2 || (beatAnalysis?.beats.length ?? 0) < 2;
@@ -209,6 +215,7 @@ function controls() {
   byId('redo').disabled = busy || !editHistory.canRedo || textSaveTimer !== undefined;
   byId('backup-project').disabled = busy;
   const duration = durationOfCut();
+  crew.guide({busy,mediaCount:media.length,duration,multitrack:advanced});
   byId('scrub').disabled = busy || duration === 0;
   byId('add-caption').disabled = busy || playhead >= duration;
   const hasSubtitles = captions.some(cue => cue.text.trim() && (duration === 0 || cue.start < duration));
@@ -217,8 +224,9 @@ function controls() {
   byId('import-captions').disabled = busy;
   byId('read-caption').disabled = busy || !globalThis.speechSynthesis || !hasSubtitles;
   byId('caption-language').disabled = busy;
+  byId('caption-word-timing').disabled = busy;
   const hasSourceAudio = shots.some(shotHasAudio);
-  byId('auto-captions').disabled = busy || advanced || !hasSourceAudio;
+  byId('auto-captions').disabled = busy || !(advanced ? audibleClips(timeline,media,{...multitrackLevels(),music:0}).length : hasSourceAudio);
   byId('cancel-captions').hidden = !transcription;
   byId('cancel-captions').disabled = transcription?.signal.aborted ?? false;
   byId('burn-captions').disabled = busy;
@@ -450,7 +458,7 @@ const mediaSearch = byId('media-search');
 const visualSearch = connectVisualSearch({openVisual,seek,releaseVisual,assets:() => media,
   onAdd:addMediaToTimeline,onTags:renderLibrary,setBusy});
 const footageAnalyzer = createFootageAnalyzer({openVisual,seek,releaseVisual});
-const footageReview = connectFootageAnalysis({assets:() => media,analyzer:footageAnalyzer,
+const footageReview = connectFootageAnalysis({assets:() => media,analyzer:footageAnalyzer,onAnalysis:renderLibrary,
   stage:(phase,message,value) => crew.stage(phase,message,value)});
 const shotTimeline = connectShotTimeline({seek:seekShot,reorder:moveShot});
 const multitrackUI = connectMultitrack({
@@ -524,6 +532,23 @@ let transformDraft;
 const milo = connectMilo({
   state:() => ({busy,enabled:timeline?.enabled,media}),
   seek:setPlayhead,
+  async compare(draft,contexts,signal) {
+    if (!draft.operation || timeline !== draft.base) throw new Error('The timeline changed. Request a fresh proposal.');
+    const cuts = [draft.base,draft.next];
+    const [width,height] = renderDimensions(byId('ratio').value,480);
+    const time = playhead;
+    for (const [index,context] of contexts.entries()) {
+      const renderer = newComposition(false,cuts[index]);
+      try {
+        context.canvas.width = Math.round(width/2);
+        context.canvas.height = Math.round(height/2);
+        await renderer.paint(context,time,signal);
+        signal.throwIfAborted();
+      } finally { renderer.clear(); }
+    }
+    if (timeline !== draft.base) throw new Error('The timeline changed. Request a fresh proposal.');
+    return time;
+  },
   async plan({purpose,audience,mood,duration,ratio,memory,reference},signal) {
     if (timeline?.enabled || !media.length || !Number.isInteger(duration) || duration < 1 || duration > 600 ||
         !['memory','cinematic','energetic'].includes(mood) || !['wide','tall','square'].includes(ratio)) {
@@ -551,9 +576,15 @@ const milo = connectMilo({
     }
     return {shots:planned,before,base,direction,mood,ratio,duration,memory,reference:Boolean(measured)};
   },
-  propose(message) {
+  propose(message,recentClip) {
     if (timeline?.enabled) {
-      const selected = multitrackUI.selected();
+      let selected = multitrackUI.selected();
+      if (/^(move|reverse|remove|split) it\b/i.test(message.trim())) {
+        const track = timeline.tracks.find(row => row.clips.some(clip => clip.id === recentClip));
+        const clip = track?.clips.find(item => item.id === recentClip);
+        if (!clip) throw new Error('Use a named command on a selected clip first. Milo remembers the last clip it edited in this session.');
+        selected = {track,clip,playhead};
+      }
       let operation,description,previewTime;
       if (/^suggest b[- ]?roll[.!]?$/i.test(message.trim())) {
         const track = timeline.tracks.find(row => row.type === 'overlay' && !row.locked && row.visible);
@@ -574,7 +605,7 @@ const milo = connectMilo({
         previewTime = operation.time ?? selected.clip.start;
       }
       const next = editTimeline(timeline,operation,projectSnapshot());
-      return {base:timeline,operation,previewTime,
+      return {base:timeline,next,operation,previewTime,
         description:`${description} · current cut ${timelineDuration(timeline).toFixed(1)} s · proposed cut ${timelineDuration(next).toFixed(1)} s`};
     }
     const proposed = reviseCut(message,shots,editAssets());
@@ -847,7 +878,7 @@ function renderLibrary() {
     const label = mediaName(item);
     if (!mediaDetails.inFolder(item) ||
       !(label.toLowerCase().includes(query) || item.file.name.toLowerCase().includes(query) ||
-        visualSearch.matchesTags(item.id,query))) continue;
+        visualSearch.matchesTags(item.id,query) || footageAnalyzer.lookup(item)?.mood.join(' ').includes(query))) continue;
     const row = document.createElement('li');
     const info = document.createElement('div');
     info.className = 'asset-info';
@@ -1293,23 +1324,33 @@ async function importSubtitles(file) {
 }
 
 async function generateCaptions() {
-  if (busy) return;
+  if (busy || byId('auto-captions').disabled) return;
   const progress = message => { byId('speech-status').textContent = message; };
   transcription = new AbortController();
   const {signal} = transcription;
   const language = byId('caption-language').value;
+  const alignWords = byId('caption-word-timing').checked;
   setBusy(true);
   crew.stage('captions','The crew is listening for speech.');
   try {
-    const {audio,duration,skipped} = await collectSpeech(shots,media,signal,progress);
+    let audio, skipped;
+    const duration = durationOfCut();
+    if (timeline?.enabled) {
+      if (duration > 120) throw new Error('Caption generation for multitrack cuts supports up to two minutes.');
+      progress('Rendering narration and clip audio for captioning…');
+      const mix = await renderMultitrackMix({timeline,media,audioAssets,signal,levels:{...multitrackLevels(),music:0}},
+        {rate:speechSampleRate,allowEmpty:true});
+      audio = speechMix(mix.buffer);
+      skipped = mix.skipped;
+    } else ({audio,skipped} = await collectSpeech(shots,media,signal,progress));
     signal.throwIfAborted();
     if (!audio) {
       progress('No readable clip audio was found. Try a video with speech.');
       return;
     }
-    const chunks = await recognizeSpeech(audio,language,signal,progress);
+    const {chunks,wordTiming} = await recognizeSpeech(audio,language,signal,progress,alignWords);
     signal.throwIfAborted();
-    const generated = timedCues(chunks,duration);
+    const generated = wordTiming ? timedWordCues(chunks,duration) : timedCues(chunks,duration);
     if (!generated.length) {
       progress('No speech was recognized. Try choosing a language or review the clip audio.');
       return;
@@ -1319,7 +1360,8 @@ async function generateCaptions() {
     save();
     progress('Added ' + generated.length + (generated.length === 1 ? ' subtitle.' : ' subtitles.') +
       (skipped ? ' Audio could not be read from ' + skipped + (skipped === 1 ? ' shot.' : ' shots.') : '') +
-      ' Review the text and timing before exporting.');
+      (generated.some(cue => cue.wordTiming) ? ' Word timings are speech-model estimates.' :
+        alignWords ? ' Only cue timing was available.' : '')+' Review the text and timing before exporting.');
   } catch (error) {
     progress(signal.aborted ? 'Caption generation cancelled.' : error.message || 'Caption generation failed. Try again.');
   } finally {
@@ -1409,8 +1451,8 @@ function clearMultitrackPreview() {
   multitrackPreview = undefined;
 }
 
-function newComposition(usePreview = false) {
-  return createMultitrackComposition({openVisual,seek,timeline,media,preset:presets[byId('style').value],
+function newComposition(usePreview = false,model = timeline) {
+  return createMultitrackComposition({openVisual,seek,timeline:model,media,preset:presets[byId('style').value],
     captions:showSubtitles ? captions : [],subtitleStyle,preview:usePreview ? previewPerformance.input() : undefined});
 }
 
@@ -1611,22 +1653,19 @@ async function playMultitrack(record) {
       const exact = byId('export-timing').value === 'timestamp';
       let file, format;
       if (exact) {
-        if (choice === 'mp4') fallback = 'Timestamp-based export uses WebM.';
-        else {
-          try {
-            let audio;
-            if (hasAudio && duration <= 120) {
-              if (!globalThis.AudioEncoder || !globalThis.AudioData) throw new Error('This browser has no WebCodecs audio encoder.');
-              status('Rendering the offline audio mix…');
-              const mix = await renderMultitrackMix(mixOptions,{rate:opusSampleRate,allowEmpty:true});
-              ({buffer:audio,skipped} = mix);
-            }
-            file = await encodeDeterministicVideo({...options,canvas:screen,bitrate,audio});
-            format = 'webm';
-          } catch (error) {
-            signal.throwIfAborted();
-            fallback = error.message;
-          }
+        try {
+          const prepareAudio = hasAudio ? async rate => {
+            if (!globalThis.AudioEncoder || !globalThis.AudioData) throw new Error('This browser has no WebCodecs audio encoder.');
+            status('Rendering the offline audio mix…');
+            const mix = await renderMultitrackMix(mixOptions,{rate,allowEmpty:true});
+            skipped = mix.skipped;
+            return mix.buffer;
+          } : undefined;
+          format = choice === 'mp4' ? 'mp4' : 'webm';
+          file = await encodeDeterministicVideo({...options,canvas:screen,bitrate,format,prepareAudio});
+        } catch (error) {
+          signal.throwIfAborted();
+          fallback = error.message;
         }
       }
       if (!file) {
@@ -1880,11 +1919,13 @@ async function analyzeRenderedMix() {
   report.textContent = 'Rendering the mix for analysis…';
   try {
     const {buffer,skipped} = await renderMultitrackMix({timeline,media,audioAssets,levels:multitrackLevels(),signal});
-    const {peak,peakTime,clipped,incidents} = await measureRenderedMix(buffer,signal);
+    const {peak,peakTime,clipped,incidents,truePeak,truePeakTime} = await measureRenderedMix(buffer,signal);
     signal.throwIfAborted();
     const level = peak ? (20*Math.log10(peak)).toFixed(1)+' dBFS' : 'silence';
-    report.textContent = `Rendered sample peak · ${level}. `+
+    const trueLevel = truePeak ? (20*Math.log10(truePeak)).toFixed(1)+' dBTP' : 'silence';
+    report.textContent = `Rendered sample peak · ${level}. Estimated true peak · ${trueLevel}. `+
       (clipped ? `${clipped.toLocaleString()} sample frames reached or exceeded full scale.` : 'No sample frames reached full scale.')+
+      (truePeak >= 1 && peak < 1 ? ' An intersample peak reached full scale.' : '')+
       (skipped ? ` ${skipped} audio clip(s) could not be decoded.` : '');
     const addPoint = (label,time) => {
       const row = document.createElement('li');
@@ -1893,6 +1934,7 @@ async function analyzeRenderedMix() {
       points.append(row);
     };
     if (peak) addPoint('Peak',peakTime);
+    if (truePeakTime !== peakTime) addPoint('True peak',truePeakTime);
     for (const time of incidents) if (time !== peakTime) addPoint('Full scale',time);
   } catch (error) {
     report.textContent = error.message;
@@ -2145,9 +2187,6 @@ byId('stop-voice').addEventListener('click',() => {
   controls();
 });
 addEventListener('pagehide',() => voiceStream?.getTracks().forEach(track => track.stop()));
-for (const option of byId('video-format').options) {
-  if (option.value !== 'auto') option.disabled = !formats.has(option.value);
-}
 mediaSearch.addEventListener('input',renderLibrary);
 byId('media-folder-filter').addEventListener('change',renderLibrary);
 byId('project-list-link').addEventListener('click',async event => {
@@ -2509,6 +2548,7 @@ function loadProjectState(saved) {
   for (const id of outputFields) {
     const control = byId(id);
     const value = saved.output?.[id];
+    if (id === 'video-format') refreshVideoFormats();
     if (value === undefined) continue;
     if (control instanceof HTMLSelectElement && !Array.from(control.options).some(option => option.value === value && !option.disabled)) continue;
     control.value = value;

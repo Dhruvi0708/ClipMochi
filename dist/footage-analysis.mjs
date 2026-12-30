@@ -21,7 +21,7 @@ function runWorker(samples,signal) {
   });
 }
 
-export function connectFootageAnalysis({assets,analyzer,stage}) {
+export function connectFootageAnalysis({assets,analyzer,stage,onAnalysis}) {
   const panel = document.getElementById('footage-analysis');
   const source = document.getElementById('analysis-source');
   const status = document.getElementById('analysis-status');
@@ -67,7 +67,7 @@ export function connectFootageAnalysis({assets,analyzer,stage}) {
         stage?.('analysis','Milo is measuring image samples.',done/total);
       });
       signal.throwIfAborted();
-      const {frames,scenes,highlight,hash} = analysis;
+      const {frames,scenes,highlight,hash,mood} = analysis;
       const similar = analyzer.similar(media,assets(),hash);
       const dark = frames.filter(frame => frame.dark > .5).length;
       const bright = frames.filter(frame => frame.bright > .5).length;
@@ -78,6 +78,7 @@ export function connectFootageAnalysis({assets,analyzer,stage}) {
         `Brightness · ${dark} mostly dark and ${bright} mostly bright samples`,
         `Focus · ${soft} low-detail samples. Smooth subjects can also look soft.`,
         `Motion · ${motion} samples with estimated global movement`,
+        mood.length && `Visual mood estimate · ${mood.join(', ')}. Based on sampled light and color.`,
         !media.isPhoto && `Possible scene changes · ${scenes.map(time => time.toFixed(2)+' s').join(', ') || 'None detected'}`,
         !media.isPhoto && `Highest-scoring sampled moment · ${highlight.toFixed(2)} s`,
         similar.length && `Visually similar analyzed sources · ${similar.map(mediaName).join(', ')}`
@@ -88,6 +89,7 @@ export function connectFootageAnalysis({assets,analyzer,stage}) {
         results.append(item);
       }
       status.textContent = `Analyzed ${frames.length} sampled ${frames.length === 1 ? 'frame' : 'frames'}.`;
+      onAnalysis?.();
       stage?.('ready','Footage estimates are ready in the review panel.');
     } catch (error) {
       status.textContent = signal.aborted ? 'Analysis cancelled.' : error.message;

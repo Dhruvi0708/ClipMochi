@@ -1,4 +1,4 @@
-self.onmessage = async ({data:{audio,language}}) => {
+self.onmessage = async ({data:{audio,language,wordTiming}}) => {
   const progress = message => self.postMessage({type:'progress',message});
   try {
     progress('Loading the speech model. The first run can take a minute or two…');
@@ -10,14 +10,24 @@ self.onmessage = async ({data:{audio,language}}) => {
       dtype:'q8'
     });
     progress('Listening for speech and timing subtitles…');
-    const result = await transcribe(audio,{
+    const options = {
       task:'transcribe',
       ...(language !== 'auto' && {language}),
-      return_timestamps:true,
       chunk_length_s:28,
       stride_length_s:4
-    });
-    self.postMessage({type:'result',chunks:result.chunks ?? []});
+    };
+    if (wordTiming) {
+      try {
+        const result = await transcribe(audio,{...options,return_timestamps:'word'});
+        if (result.chunks?.some(chunk => chunk.text?.trim() && chunk.timestamp?.length === 2 && chunk.timestamp.every(Number.isFinite))) {
+          self.postMessage({type:'result',chunks:result.chunks,wordTiming:true});
+          return;
+        }
+      } catch { /* Some model or runtime configurations support segment timing only. */ }
+      progress('Word alignment is unavailable. Timing caption segments instead…');
+    }
+    const result = await transcribe(audio,{...options,return_timestamps:true});
+    self.postMessage({type:'result',chunks:result.chunks ?? [],wordTiming:false});
   } catch (error) {
     console.error('Speech engine error',error);
     self.postMessage({type:'error',message:'The speech model could not finish. Check your connection and try again. You can still add subtitles by hand or import an SRT.'});

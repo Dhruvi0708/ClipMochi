@@ -12,7 +12,7 @@ const registry = {
 };
 
 export function proposeMiloOperation(message,selection) {
-  const command = message.trim().toLowerCase().replace(/[.!?]$/,'');
+  const command = message.trim().toLowerCase().replace(/[.!?]$/,'').replace(/^(move|reverse|remove|split) it\b/,'$1 selected clip');
   const time = command.match(/^move selected clip to (\d+(?:\.\d+)?)\s*(?:s|seconds?)$/);
   if (!time && !Object.hasOwn(registry,command)) {
     throw new Error('Try “split selected clip”, “move selected clip to 3 seconds”, “reverse selected clip”, “lock selected track”, or “remove selected clip”.');

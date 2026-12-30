@@ -27,6 +27,8 @@ export default defineConfig({
       for (const fileName of ['opening.js','vendor/LICENSE']) {
         this.emitFile({type:'asset',fileName,source:await readFile(path('./dist/' + fileName))});
       }
+      this.emitFile({type:'asset',fileName:'vendor/mediabunny-LICENSE',
+        source:await readFile(path('./node_modules/mediabunny/LICENSE'))});
     }
   }]
 });

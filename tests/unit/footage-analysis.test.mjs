@@ -15,6 +15,7 @@ function sample(time,shift) {
 it('estimates exposure, focus, similar frames and bounded camera displacement',() => {
   const analysis = analyzeFrames([sample(0,0),sample(.125,2),sample(.25,3)]);
   expect(analysis.frames[0].dark).toBeGreaterThan(.8);
+  expect(analysis.mood).toEqual(['low light','neutral palette']);
   expect(analysis.frames[0].focus[0]).toBeGreaterThan(.6);
   expect(hashDistance(analysis.frames[0].hash,analysis.frames[1].hash)).toBeLessThan(10);
   expect(analysis.frames[1].motion).toMatchObject({x:2/analysisWidth,y:0,residual:0});

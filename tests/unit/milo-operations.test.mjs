@@ -8,6 +8,7 @@ it('converts supported phrases into clip-scoped operations only',() => {
     type:'move',trackId:'row',clipId:'video',target:'row',start:1.5
   });
   expect(proposeMiloOperation('split selected clip',selection)).toMatchObject({type:'split',time:3});
+  expect(proposeMiloOperation('Move it to 2 seconds',selection)).toMatchObject({type:'move',clipId:'video',start:2});
   expect(() => proposeMiloOperation('run a script',selection)).toThrow(/Try/);
   expect(() => proposeMiloOperation('reverse selected clip',{...selection,clip:{kind:'photo'}})).toThrow(/video/);
 });
