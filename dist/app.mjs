@@ -226,7 +226,8 @@ function controls() {
   byId('caption-language').disabled = busy;
   byId('caption-word-timing').disabled = busy;
   const hasSourceAudio = shots.some(shotHasAudio);
-  byId('auto-captions').disabled = busy || !(advanced ? audibleClips(timeline,media,{...multitrackLevels(),music:0}).length : hasSourceAudio);
+  const audible = advanced && !busy ? audibleClips(timeline,media,multitrackLevels()) : [];
+  byId('auto-captions').disabled = busy || !(advanced ? audible.some(clip => clip.kind !== 'music') : hasSourceAudio);
   byId('cancel-captions').hidden = !transcription;
   byId('cancel-captions').disabled = transcription?.signal.aborted ?? false;
   byId('burn-captions').disabled = busy;
@@ -240,7 +241,7 @@ function controls() {
   const usableClipAudio = Number(byId('clip-volume').value) > 0 && hasSourceAudio;
   const voice = voiceSettings();
   const usableVoice = voice.file && voice.start < duration && voice.volume > 0;
-  byId('export-audio').disabled = busy || (advanced ? !audibleClips(timeline,media,multitrackLevels()).length :
+  byId('export-audio').disabled = busy || (advanced ? !audible.length :
     !shots.length || !(usableMusic || usableClipAudio || usableVoice));
   byId('record-voice').disabled = busy || !voiceFormat || !navigator.mediaDevices?.getUserMedia || playhead >= duration;
   byId('analyze-mix').disabled = busy || !advanced || byId('export-audio').disabled;
@@ -562,7 +563,8 @@ const milo = connectMilo({
     const sources = [...media];
     const chronology = memory ? await memorySequence(sources,signal) : [];
     const source = sources.find(asset => asset.id === reference);
-    const measured = source ? referenceStyle(await footageAnalyzer.scan(source,signal)) : undefined;
+    const denseReference = source && !source.isPhoto && source.duration <= 15;
+    const measured = source ? referenceStyle(await footageAnalyzer.scan(source,signal,undefined,denseReference)) : undefined;
     signal.throwIfAborted();
     let planned = roughPlan(sources,{prompt:duration+' seconds. '+direction,
       seconds:measured?.pacing ?? presets[mood].seconds,points:activeCurve()});
@@ -574,7 +576,7 @@ const milo = connectMilo({
         return {...shot,decision:`Chapter ${chapter} · ${source}. Adjust the order if needed.`};
       });
     }
-    return {shots:planned,before,base,direction,mood,ratio,duration,memory,reference:Boolean(measured)};
+    return {shots:planned,before,base,direction,mood,ratio,duration,memory,reference:measured};
   },
   propose(message,recentClip) {
     if (timeline?.enabled) {
@@ -591,13 +593,13 @@ const milo = connectMilo({
         const cue = captions.find(caption => caption.start <= playhead && playhead < caption.end);
         if (!track || !cue) throw new Error('Add an unlocked overlay track and place the playhead in a subtitle cue.');
         const used = new Set(timeline.tracks.flatMap(row => row.clips.map(clip => clip.mediaId)));
-        const [match] = rankBroll(cue.text,media,used);
-        if (!match) throw new Error('No unused source matched words in this cue. Add descriptive media names or story notes.');
+        const [match] = rankBroll(cue.text,media,used,visualSearch.inferredTags);
+        if (!match) throw new Error('No unused source matched this cue. Add descriptive media notes or estimate visual tags first.');
         const {asset} = match;
         const candidate = draftShot(asset,Math.min(3,cue.end-playhead));
         operation = {type:'add-clip',trackId:track.id,clip:{kind:asset.isPhoto ? 'photo' : 'video',mediaId:asset.id,
           start:playhead,length:candidate.length,sourceStart:candidate.start,rate:1,appearance:{muted:true}}};
-        description = 'Insert '+mediaName(asset)+' above the current cut. Its media notes or filename match words in this subtitle.';
+        description = `Insert ${mediaName(asset)} above the current cut. ${match.tagOnly ? 'Its estimated visual tags' : 'Its media details'} match words in this subtitle.`;
         previewTime = playhead;
       } else {
         operation = proposeMiloOperation(message,selected);
@@ -628,6 +630,7 @@ const milo = connectMilo({
       byId('style').value = draft.mood;
       byId('ratio').value = draft.ratio;
       byId('story-duration').value = draft.duration;
+      if (draft.reference?.transition) byId('transition').value = draft.reference.transition.mode;
     }
     shots = draft.shots;
     playhead = 0;

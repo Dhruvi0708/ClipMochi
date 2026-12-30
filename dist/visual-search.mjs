@@ -269,6 +269,9 @@ export function connectVisualSearch({openVisual,seek,releaseVisual,assets,onAdd,
     },
     matchesTags(id,query) {
       return tags.get(id)?.some(tag => tag.includes(query)) ?? false;
+    },
+    inferredTags(id) {
+      return document.getElementById('visual-model-consent').checked ? tags.get(id) ?? [] : [];
     }
   };
 }

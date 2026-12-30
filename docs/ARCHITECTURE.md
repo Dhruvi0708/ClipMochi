@@ -60,6 +60,8 @@ Multitrack captioning reuses the offline audio graph at 16 kHz with music disabl
 
 Milo holds the last edited clip ID in the current editor session. Follow-up commands resolve it against the current timeline and pass through the same operation validator. The frame comparison uses the multitrack compositor twice at the same playhead time, with independent resources and cancellation. It leaves the live project and history untouched pending confirmation.
 
+Short reference videos can supply a transition estimate from densely sampled dark dips or repeated abrupt image changes. Studio applies a supported sequential transition only after storyboard approval. B-roll ranking can include visual tags already generated with the user's consent. It excludes sources already in the cut and identifies suggestions based solely on estimated tags.
+
 Long multitrack cuts reuse a start-sorted interval index with maximum-end bounds to query active visual clips. It returns the same layer order and source-time mapping as the linear sampler. Title cards use ordinary text clips with fixed background presets, and insertions shift timing in one history operation. Version drafts use the existing project snapshot writer to create a separate local project.
 
 ## Preview performance and proxy storage

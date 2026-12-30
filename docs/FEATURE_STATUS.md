@@ -27,6 +27,7 @@ This inventory distinguishes working entry points seen in the source from capabi
 - Rendered-mix review reports sample clipping, estimated true peak in dBTP, and seek points for both peaks.
 - Milo can render before/after frames for a multitrack proposal and resolve follow-up edits to its last edited clip in the same session.
 - Footage review reports searchable light and palette estimates. Multitrack captioning can estimate word timings from speech in narration and clip audio on supported browsers.
+- Milo can use consented visual tags in B-roll suggestions and estimate straight cuts or dips through black in short reference clips.
 - Cut review can render the post-compressor audio mix locally, measure sample peaks and full-scale frames, and seek to the results.
 - Milo can draft from sampled reference color and scene intervals, and remember accepted mood and frame preferences by opt-in. The Social Media Kit creates independent copies for different aspect ratios and exports editable publishing notes and the current frame.
 - Optional visual tags use the existing local embedding model after download consent. Caption translation drafts use the installed browser Translator API when the selected language pair is supported. Supported WebVTT cue timestamps drive karaoke highlighting, and untimed words use an explicitly estimated animation.

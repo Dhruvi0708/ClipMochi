@@ -24,3 +24,13 @@ it('uses measured reference pacing and generates bounded local copy',() => {
     profile:{ratio:'tall',seconds:30},headline:'Short film',description:'First scene'
   });
 });
+
+it('distinguishes a sampled dark dip from repeated abrupt changes and declines sparse estimates',() => {
+  const frames = [.55,.5,.2,.04,.05,.22,.5,.4,.3,.4].map((brightness,index) => ({
+    time:index/8,brightness,dark:brightness < .06 ? 1 : 0,motion:{residual:[3,5].includes(index) ? .3 : 0}
+  }));
+  expect(referenceStyle({frames,scenes:[]}).transition).toMatchObject({mode:'fade',count:1});
+  const cuts = frames.map((frame,index) => ({...frame,dark:0,motion:{residual:[2,7].includes(index) ? .3 : 0}}));
+  expect(referenceStyle({frames:cuts,scenes:[]}).transition).toMatchObject({mode:'cut',count:2});
+  expect(referenceStyle({frames:cuts.filter((_,index) => index%2 === 0),scenes:[]}).transition).toBeUndefined();
+});

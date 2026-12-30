@@ -17,6 +17,9 @@ it('ranks B-roll with actual cue overlap and avoids repeating a source',() => {
   const shots = ['garden','train','trees'].map(id => ({id,file:{name:id+'.png'}}));
   expect(rankBroll('The garden train',shots,new Set(['garden'])).map(match => match.asset.id)).toEqual(['train']);
   expect(rankBroll('piano',shots,new Set())).toEqual([]);
+  const tags = id => id === 'trees' ? ['a vehicle'] : [];
+  expect(rankBroll('A vehicle passing',shots,new Set(),tags)[0]).toMatchObject({asset:{id:'trees'},tagOnly:true});
+  expect(rankBroll('The trees beside a vehicle',shots,new Set(),tags)[0]).toMatchObject({asset:{id:'trees'},tagOnly:false});
 });
 
 it('reads little-endian JPEG capture metadata and labels chronology estimates',async () => {

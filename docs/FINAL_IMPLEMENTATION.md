@@ -22,7 +22,7 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 - [x] Cut review uses scanned source peaks, overlapping narration and music level estimates, and edge-of-frame focus estimates.
 - [x] Rendered-mix sample and estimated true-peak analysis with full-scale frame counts and timeline seeks.
 - [x] Searchable visual mood estimates using sampled brightness and palette. Caption generation recognizes likely speech from the cut.
-- [ ] Source-level speech tags and installed visual-model verification.
+- [ ] Source-level speech tags.
 
 ## 3 · Milo
 
@@ -37,7 +37,8 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 - [x] Opt-in local mood and frame preferences with editing and deletion, sampled reference color/pacing, and a Social Media Kit with independent aspect-ratio copies, publishing notes and current-frame thumbnails.
 - [x] Editable intro and outro cards with undo and caption synchronization, plus independent drafts from named versions.
 - [x] Emotion Curve presets with a preview of pacing, automatic sequential fades and music levels. Multitrack preview and audio exports follow the applied music curve.
-- [ ] Richer reference transition analysis, semantic B-roll and consent-based person grouping.
+- [x] Short-reference estimates for straight cuts and dips through black, applied with storyboard approval. B-roll can reuse consented visual tags from the local model.
+- [ ] General transition recognition, clip-to-caption embedding search and consent-based person grouping.
 
 ## 5 · Audio and captions
 
@@ -55,4 +56,5 @@ Work continues on `codex/milestone-2-multitrack` from verified baseline `03695ea
 ## 7 · Verification
 
 - [x] Updated product, architecture, privacy and test documentation, with cross-browser regressions for backup compatibility and editor workflows.
-- [ ] Full large-media stress testing and native model verification with installed language packs and visual weights.
+- [x] Native Chromium smoke tests with the speech and visual model weights installed.
+- [ ] Full large-media stress testing and verification with installed translation language packs.

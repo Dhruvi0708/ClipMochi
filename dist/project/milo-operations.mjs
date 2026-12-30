@@ -25,10 +25,13 @@ export function proposeMiloOperation(message,selection) {
 
 const words = text => new Set(text.toLowerCase().match(/[\p{L}\p{M}\p{N}]{3,}/gu) ?? []);
 
-export function rankBroll(caption,media,used) {
+export function rankBroll(caption,media,used,tagsFor = () => []) {
   const query = words(caption);
   return media.filter(asset => !used.has(asset.id)).map(asset => {
     const metadata = words([asset.label,asset.storyNote,asset.file.name.replace(/\.[^.]+$/,'')].filter(Boolean).join(' '));
-    return {asset,score:[...query].filter(word => metadata.has(word)).length};
+    const tags = words(tagsFor(asset.id).join(' '));
+    const named = [...query].filter(word => metadata.has(word)).length;
+    const inferred = [...query].filter(word => !metadata.has(word) && tags.has(word)).length;
+    return {asset,score:2*named+inferred,tagOnly:!named && inferred > 0};
   }).filter(result => result.score > 0).sort((a,b) => b.score-a.score);
 }

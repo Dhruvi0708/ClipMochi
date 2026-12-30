@@ -153,7 +153,9 @@ export function connectMilo({state,plan,propose,apply,seek,compare}) {
       if (request !== generation) return;
       draft = next;
       renderDraft();
-      response(next.reference ? 'Milo drafted an interpretation of the reference color and available pacing samples.' :
+      const transition = next.reference?.transition;
+      response(next.reference ? 'Milo used the sampled reference color and pacing.'+
+        (transition ? ` The draft uses ${transition.label} transitions based on ${transition.count} estimated reference event(s).` : '') :
         'Milo drafted this order from the footage in your library. Rearrange it before applying.');
     } catch (error) { if (request === generation) response(error.message); }
     finally { planning = false; planningController = undefined; sync(); }
